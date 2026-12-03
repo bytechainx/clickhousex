@@ -10,7 +10,10 @@
 //!   为单连接语义（请求串行化）。
 //! - **数据面**：[`ClickHousePool::execute`]（DDL/DML）、[`ClickHousePool::query`] /
 //!   [`ClickHousePool::query_with_params`]（返回行）、[`ClickHousePool::insert_batch`]
-//!   （按行数/字节分块写入 `JSONEachRow`）。
+//!   （按行数/字节分块写入 `JSONEachRow`）；批量读侧提供
+//!   [`ClickHousePool::query_with_format`]（`OutputFormat` 输出格式）、
+//!   [`ClickHousePool::query_json_each_row`]（JSONEachRow 解析）与
+//!   [`ClickHousePool::for_each_page`]（`LIMIT/OFFSET` 分页、逐页回调）。
 //! - **认证**：`Authorization: Basic` 头（默认）或 URL 查询参数
 //!   （`ClickHouseConfig::auth_in_url`）；支持 PEM CA 与 mTLS 客户端证书。
 //! - **超时**：请求超时、连接（TCP/TLS 握手）超时与获取 in-flight 许可的超时
@@ -61,8 +64,10 @@
 //! | [`ClickHousePoolStats`] | 运行时计数快照 |
 //! | [`ClickHouseHealth`] | 健康检查结果 |
 //! | [`BatchInsertOptions`] | 批量写入分块选项 |
+//! | [`BatchReadOptions`] | 分页读选项（`page_size` / `max_pages`） |
+//! | [`OutputFormat`] | 查询输出格式（`TabSeparated` / `JSONEachRow` / `JSONCompact` / `JSONCompactEachRowWithNames` / `CSV` / `CSVWithNames`） |
 //! | [`ClickHouseError`] / [`ClickHouseResult`] | 错误类型与 `Result` 别名 |
-//! | [`parse_tab_separated_rows`] / [`chunk_ranges`] / [`build_query_url`] | 纯函数工具 |
+//! | [`parse_tab_separated_rows`] / [`parse_json_each_row`] / [`chunk_ranges`] / [`build_query_url`] | 纯函数工具 |
 //!
 //! # 配置
 //!
@@ -87,8 +92,9 @@ mod error;
 mod retry;
 
 pub use client::{
-    build_query_url, chunk_ranges, parse_tab_separated_rows, BatchInsertOptions, ClickHouseClient,
-    ClickHouseHealth, ClickHousePool, ClickHousePoolStats,
+    build_query_url, chunk_ranges, parse_json_each_row, parse_tab_separated_rows,
+    BatchInsertOptions, BatchReadOptions, ClickHouseClient, ClickHouseHealth, ClickHousePool,
+    ClickHousePoolStats, OutputFormat,
 };
 pub use config::{
     ClickHouseConfig, ClickHouseConfigBuilder, DEFAULT_DATABASE, DEFAULT_HTTP_PORT, DEFAULT_USER,

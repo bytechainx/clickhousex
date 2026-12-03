@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::config::ClickHouseConfig;
 use crate::error::{ClickHouseError, ClickHouseResult};
 
-use super::{ERROR_RESPONSE_CAPTURE_LIMIT, MAX_IDENT_LEN};
+use super::{OutputFormat, ERROR_RESPONSE_CAPTURE_LIMIT, MAX_IDENT_LEN};
 
 /// 内部 URL 构造。
 pub(super) fn build_url(
@@ -72,6 +72,42 @@ pub(super) fn validate_params(params: &[(&str, &str)]) -> ClickHouseResult<()> {
         }
     }
     Ok(())
+}
+
+/// 把调用方 SQL 规范化为可追加 `FORMAT` 子句的形式：去首尾空白、剥掉结尾分号。
+///
+/// 空 SQL 返回 [`ClickHouseError::Invalid`]。
+pub(super) fn normalize_sql(sql: &str) -> ClickHouseResult<String> {
+    let base = sql.trim().trim_end_matches(';').trim_end();
+    if base.is_empty() {
+        return Err(ClickHouseError::Invalid("查询 SQL 不能为空".to_owned()));
+    }
+    Ok(base.to_owned())
+}
+
+/// 在规范化 SQL 末尾追加 `FORMAT <format>` 子句。
+pub(super) fn sql_with_format(sql: &str, format: OutputFormat) -> ClickHouseResult<String> {
+    Ok(format!(
+        "{} FORMAT {}",
+        normalize_sql(sql)?,
+        format.as_str()
+    ))
+}
+
+/// 分页读的 SQL 规范化：同 [`normalize_sql`]，另拒绝自带 `LIMIT` / `OFFSET` /
+/// `FORMAT` 子句的语句（分页子句由客户端统一追加，避免语义冲突）。
+pub(super) fn normalize_page_sql(sql: &str) -> ClickHouseResult<String> {
+    let base = normalize_sql(sql)?;
+    // 仅按词边界做保守拒绝：命中关键字说明调用方已写了会冲突的子句。
+    let upper = base.to_ascii_uppercase();
+    for keyword in [" LIMIT ", " OFFSET ", " FORMAT "] {
+        if upper.contains(keyword) {
+            return Err(ClickHouseError::Invalid(format!(
+                "分页读的 SQL 不得包含 {keyword} 子句（由客户端追加）"
+            )));
+        }
+    }
+    Ok(base)
 }
 
 /// 校验并序列化待写入的行（每行一个 `JSONEachRow` 文档）。
