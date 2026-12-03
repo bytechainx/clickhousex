@@ -7,9 +7,10 @@
 //! 公共 API 表面：类型存在性、`Send + Sync + Clone`、`serde::Deserialize` 与同步构造。
 
 use clickhousex::{
-    BatchInsertOptions, ClickHouseClient, ClickHouseConfig, ClickHouseConfigBuilder,
-    ClickHouseError, ClickHouseHealth, ClickHousePool, ClickHousePoolStats, DEFAULT_DATABASE,
-    DEFAULT_HTTP_PORT, DEFAULT_USER, ENV_PREFIX,
+    BatchInsertOptions, BatchReadOptions, ClickHouseClient, ClickHouseConfig,
+    ClickHouseConfigBuilder, ClickHouseError, ClickHouseHealth, ClickHousePool,
+    ClickHousePoolStats, OutputFormat, DEFAULT_DATABASE, DEFAULT_HTTP_PORT, DEFAULT_USER,
+    ENV_PREFIX,
 };
 
 fn assert_send_sync<T: Send + Sync>() {}
@@ -25,6 +26,8 @@ fn public_types_are_send_sync_clone() {
     assert_send_sync::<ClickHousePoolStats>();
     assert_send_sync::<ClickHouseHealth>();
     assert_send_sync::<BatchInsertOptions>();
+    assert_send_sync::<BatchReadOptions>();
+    assert_send_sync::<OutputFormat>();
     assert_send_sync::<ClickHouseError>();
 
     assert_clone::<ClickHouseClient>();
@@ -34,6 +37,8 @@ fn public_types_are_send_sync_clone() {
     assert_clone::<ClickHousePoolStats>();
     assert_clone::<ClickHouseHealth>();
     assert_clone::<BatchInsertOptions>();
+    assert_clone::<BatchReadOptions>();
+    assert_clone::<OutputFormat>();
 
     // 克隆后的句柄共享同一份内部状态。
     let client = ClickHouseClient::new(ClickHouseConfig::default()).expect("同步构造必须成功");

@@ -8,6 +8,23 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **批量读能力**：查询输出格式与分页读两条新路径，`ClickHouseClient` 与
+  `ClickHousePool` 均提供：
+  - `OutputFormat`（`TabSeparated` / `JsonEachRow` / `JsonCompact` /
+    `JsonCompactEachRowWithNames` / `Csv` / `CsvWithNames`）+
+    `query_with_format` / `query_with_format_and_params`：客户端在规范化 SQL
+    末尾追加 `FORMAT` 子句，返回原始响应文本。
+  - `query_json_each_row` / `query_json_each_row_with_params` + 纯函数
+    `parse_json_each_row`：`JSONEachRow` 响应逐行解析为 `serde_json::Value`，
+    坏行返回 `Serialization` 错误且不回显响应正文。
+  - `BatchReadOptions`（`page_size` / `max_pages`）+ `for_each_page` /
+    `for_each_page_with_params`：客户端追加 `LIMIT/OFFSET` 逐页请求、每页
+    `TabSeparated` 解析后交给异步回调，单页内存有界；`sql` 含
+    `LIMIT`/`OFFSET`/`FORMAT` 子句时 fail-fast 拒绝。页间不共享快照，并发
+    写入可能导致页间数据漂移（已在 rustdoc 声明）。
+
 ### 文档
 
 - 文档对齐 `RetryConfig` 已实现语义：`docs/API.md` 公开面补 `RetryConfig`，读路径默认退避、写路径不重试；`docs/API.md` / `docs/标准.md` 版本号更正为 `0.1.3`；`CONTEXT.md` 澄清「不发请求」只适用于 `ClickHouseClient::new`，`ClickHousePool::connect` 返回前会 ping；`src/retry.rs` rustdoc 更正 `enabled` 只开关读路径。只改文档与注释，不改行为。

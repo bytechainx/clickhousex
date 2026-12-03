@@ -12,9 +12,11 @@
 | `ClickHousePoolStats` | 运行时计数：`total` / `open` / `in_flight` / `waiters` / `ok` / `error` / `closed` |
 | `ClickHouseHealth` | 健康检查结果：`healthy` / `version` / `latency_ms` |
 | `BatchInsertOptions` | 批量写入分块：`max_rows_per_chunk` / `max_bytes_per_chunk` / `batch_size` |
+| `BatchReadOptions` | 分页读：`page_size` / `max_pages`（0 表示不限页数） |
+| `OutputFormat` | 查询输出格式：`TabSeparated` / `JsonEachRow` / `JsonCompact` / `JsonCompactEachRowWithNames` / `Csv` / `CsvWithNames` |
 | `ClickHouseError` / `ClickHouseResult` | 统一错误类型（`#[non_exhaustive]`）与 `Result` 别名 |
 | `RetryConfig` | 读路径退避：`max_retries` / `initial_delay` / `max_delay` / `enabled`。`enabled` 只作用读路径；库内写路径不重试 |
-| `parse_tab_separated_rows` / `chunk_ranges` / `build_query_url` | 纯函数工具（便于复用与测试） |
+| `parse_tab_separated_rows` / `parse_json_each_row` / `chunk_ranges` / `build_query_url` | 纯函数工具（便于复用与测试） |
 | `ENV_*` / `DEFAULT_*` 常量 | 环境变量名与默认值，避免硬编码字符串 |
 
 数据面方法（`ClickHouseClient` 与 `ClickHousePool` 均提供）：
@@ -26,6 +28,9 @@
 | `execute(sql)` | 执行 DDL / DML，不读取结果集 |
 | `query(sql)` / `query_with_params(sql, params)` | 返回 `Vec<Vec<String>>`（`TabSeparated`） |
 | `query_text(sql)` | 返回原始响应文本 |
+| `query_with_format(sql, format)` / `query_with_format_and_params(sql, format, params)` | 以 `OutputFormat` 指定的 `FORMAT` 子句执行查询，返回原始响应文本；`sql` 末尾不得自带 `FORMAT` |
+| `query_json_each_row(sql)` / `query_json_each_row_with_params(sql, params)` | 以 `JSONEachRow` 执行查询并把每行解析为 `serde_json::Value`；坏行返回 `Serialization` 错误且不回显正文 |
+| `for_each_page(sql, options, f)` / `for_each_page_with_params(sql, params, options, f)` | 分页读：客户端追加 `LIMIT page_size OFFSET n` 逐页请求，`TabSeparated` 解析后逐页交给异步回调 `f`；`sql` 不得含 `LIMIT`/`OFFSET`/`FORMAT`，应含 `ORDER BY`；页数达 `max_pages`（非 0）后正常返回 |
 | `insert_json_each_row(table, rows)` | 写入 `JSONEachRow`（每行必须是 JSON object） |
 | `insert_batch(table, rows, options)` | 分块批量写入，每个分块一次独立 HTTP 请求 |
 | `stats()` / `is_closed()` / `close()` / `config()` | 运行时状态与生命周期；`close()` 拒绝新请求并等待在途操作结束后返回（幂等） |

@@ -28,13 +28,14 @@ use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use clickhousex::{
-    build_query_url, chunk_ranges, parse_tab_separated_rows, BatchInsertOptions, ClickHouseClient,
-    ClickHouseConfig, ClickHouseConfigBuilder, ClickHouseError, ClickHousePool,
-    ClickHousePoolStats, ClickHouseResult, RetryConfig, DEFAULT_DATABASE, DEFAULT_HTTP_PORT,
-    DEFAULT_USER, ENV_ACQUIRE_TIMEOUT_MS, ENV_AUTH_IN_URL, ENV_CONNECT_TIMEOUT_MS, ENV_DATABASE,
-    ENV_HOST, ENV_HTTP_PORT, ENV_MAX_IDLE_PER_HOST, ENV_MAX_IN_FLIGHT, ENV_PASSWORD,
-    ENV_PLAIN_HTTP_HOSTS, ENV_PORT, ENV_PREFIX, ENV_TIMEOUT_MS, ENV_TLS, ENV_TLS_CA_FILE,
-    ENV_TLS_CLIENT_CERT_FILE, ENV_TLS_CLIENT_KEY_FILE, ENV_USER,
+    build_query_url, chunk_ranges, parse_json_each_row, parse_tab_separated_rows,
+    BatchInsertOptions, BatchReadOptions, ClickHouseClient, ClickHouseConfig,
+    ClickHouseConfigBuilder, ClickHouseError, ClickHousePool, ClickHousePoolStats,
+    ClickHouseResult, OutputFormat, RetryConfig, DEFAULT_DATABASE, DEFAULT_HTTP_PORT, DEFAULT_USER,
+    ENV_ACQUIRE_TIMEOUT_MS, ENV_AUTH_IN_URL, ENV_CONNECT_TIMEOUT_MS, ENV_DATABASE, ENV_HOST,
+    ENV_HTTP_PORT, ENV_MAX_IDLE_PER_HOST, ENV_MAX_IN_FLIGHT, ENV_PASSWORD, ENV_PLAIN_HTTP_HOSTS,
+    ENV_PORT, ENV_PREFIX, ENV_TIMEOUT_MS, ENV_TLS, ENV_TLS_CA_FILE, ENV_TLS_CLIENT_CERT_FILE,
+    ENV_TLS_CLIENT_KEY_FILE, ENV_USER,
 };
 use serde_json::json;
 
@@ -63,17 +64,28 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "BatchInsertOptions::batch_size"),
     ("fn", "BatchInsertOptions::max_bytes_per_chunk"),
     ("fn", "BatchInsertOptions::max_rows_per_chunk"),
+    ("type", "BatchReadOptions"),
+    ("field", "BatchReadOptions::max_pages"),
+    ("field", "BatchReadOptions::page_size"),
+    ("fn", "BatchReadOptions::max_pages"),
+    ("fn", "BatchReadOptions::page_size"),
     ("type", "ClickHouseClient"),
     ("fn", "ClickHouseClient::close"),
     ("fn", "ClickHouseClient::config"),
     ("fn", "ClickHouseClient::execute"),
+    ("fn", "ClickHouseClient::for_each_page"),
+    ("fn", "ClickHouseClient::for_each_page_with_params"),
     ("fn", "ClickHouseClient::health_check"),
     ("fn", "ClickHouseClient::insert_batch"),
     ("fn", "ClickHouseClient::insert_json_each_row"),
     ("fn", "ClickHouseClient::is_closed"),
     ("fn", "ClickHouseClient::ping"),
     ("fn", "ClickHouseClient::query"),
+    ("fn", "ClickHouseClient::query_json_each_row"),
+    ("fn", "ClickHouseClient::query_json_each_row_with_params"),
     ("fn", "ClickHouseClient::query_text"),
+    ("fn", "ClickHouseClient::query_with_format"),
+    ("fn", "ClickHouseClient::query_with_format_and_params"),
     ("fn", "ClickHouseClient::query_with_params"),
     ("fn", "ClickHouseClient::stats"),
     ("fn", "ClickHouseClient::new"),
@@ -128,13 +140,19 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "ClickHousePool::close"),
     ("fn", "ClickHousePool::config"),
     ("fn", "ClickHousePool::execute"),
+    ("fn", "ClickHousePool::for_each_page"),
+    ("fn", "ClickHousePool::for_each_page_with_params"),
     ("fn", "ClickHousePool::health_check"),
     ("fn", "ClickHousePool::insert_batch"),
     ("fn", "ClickHousePool::insert_json_each_row"),
     ("fn", "ClickHousePool::is_closed"),
     ("fn", "ClickHousePool::ping"),
     ("fn", "ClickHousePool::query"),
+    ("fn", "ClickHousePool::query_json_each_row"),
+    ("fn", "ClickHousePool::query_json_each_row_with_params"),
     ("fn", "ClickHousePool::query_text"),
+    ("fn", "ClickHousePool::query_with_format"),
+    ("fn", "ClickHousePool::query_with_format_and_params"),
     ("fn", "ClickHousePool::query_with_params"),
     ("fn", "ClickHousePool::stats"),
     ("fn", "ClickHousePool::connect"),
@@ -147,6 +165,14 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("field", "ClickHousePoolStats::open"),
     ("field", "ClickHousePoolStats::total"),
     ("field", "ClickHousePoolStats::waiters"),
+    ("type", "OutputFormat"),
+    ("variant", "OutputFormat::TabSeparated"),
+    ("variant", "OutputFormat::JsonEachRow"),
+    ("variant", "OutputFormat::JsonCompact"),
+    ("variant", "OutputFormat::JsonCompactEachRowWithNames"),
+    ("variant", "OutputFormat::Csv"),
+    ("variant", "OutputFormat::CsvWithNames"),
+    ("fn", "OutputFormat::as_str"),
     ("type", "RetryConfig"),
     ("field", "RetryConfig::enabled"),
     ("field", "RetryConfig::initial_delay"),
@@ -177,6 +203,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("const", "ENV_USER"),
     ("fn", "build_query_url"),
     ("fn", "chunk_ranges"),
+    ("fn", "parse_json_each_row"),
     ("fn", "parse_tab_separated_rows"),
     ("type", "ClickHouseResult"),
 ];
@@ -335,6 +362,40 @@ fn phase_value_types() {
     hit("field", "BatchInsertOptions::batch_size");
     assert_eq!(batch_size, 100);
 
+    // BatchReadOptions：类型 + 2 字段 + 2 个构建方法。
+    let read_options = BatchReadOptions::default().page_size(50).max_pages(4);
+    hit("type", "BatchReadOptions");
+    hit("fn", "BatchReadOptions::page_size");
+    hit("fn", "BatchReadOptions::max_pages");
+    let BatchReadOptions {
+        page_size,
+        max_pages,
+    } = read_options;
+    hit("field", "BatchReadOptions::page_size");
+    assert_eq!(page_size, 50);
+    hit("field", "BatchReadOptions::max_pages");
+    assert_eq!(max_pages, 4);
+
+    // OutputFormat：类型 + 6 个变体逐个构造 + as_str。
+    hit("type", "OutputFormat");
+    let formats: [(&'static str, OutputFormat); 6] = [
+        ("OutputFormat::TabSeparated", OutputFormat::TabSeparated),
+        ("OutputFormat::JsonEachRow", OutputFormat::JsonEachRow),
+        ("OutputFormat::JsonCompact", OutputFormat::JsonCompact),
+        (
+            "OutputFormat::JsonCompactEachRowWithNames",
+            OutputFormat::JsonCompactEachRowWithNames,
+        ),
+        ("OutputFormat::Csv", OutputFormat::Csv),
+        ("OutputFormat::CsvWithNames", OutputFormat::CsvWithNames),
+    ];
+    for (id, format) in formats {
+        hit("variant", id);
+        hit("fn", "OutputFormat::as_str");
+        assert!(!format.as_str().is_empty(), "{id} 必须映射到 FORMAT 名");
+    }
+    assert_eq!(OutputFormat::default(), OutputFormat::TabSeparated);
+
     // RetryConfig：类型 + 4 字段 + 2 方法。
     let retry = RetryConfig {
         max_retries: 2,
@@ -480,6 +541,11 @@ fn phase_value_types() {
             vec!["1".to_owned(), "2".to_owned()],
         ]
     );
+    hit("fn", "parse_json_each_row");
+    let parsed_json =
+        parse_json_each_row("{\"a\":1}\n{\"b\":2}\n").expect("JSONEachRow 解析必须成功");
+    assert_eq!(parsed_json.len(), 2);
+    assert_eq!(parsed_json[0]["a"], serde_json::json!(1));
 }
 
 /// 阶段 3：配置面（`from_env` 读真实注入的 `FOUNDATIONX_CLICKHOUSEX_*`）。
@@ -768,6 +834,95 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
         vec![vec!["beta".to_owned()], vec!["beta".to_owned()]]
     );
 
+    // —— 批量读：格式化查询 + JSONEachRow + 分页 —=
+    hit("fn", "ClickHousePool::query_with_format");
+    let formatted = pool
+        .query_with_format(
+            &format!("SELECT name FROM {table} WHERE id = 1"),
+            OutputFormat::JsonEachRow,
+        )
+        .await
+        .expect("query_with_format 必须成功");
+    assert!(
+        formatted.contains("\"name\":\"alpha\""),
+        "JSONEachRow 输出必须携带列名: {formatted}"
+    );
+
+    hit("fn", "ClickHousePool::query_with_format_and_params");
+    let formatted_params = pool
+        .query_with_format_and_params(
+            &format!("SELECT name FROM {table} WHERE id = {{target:UInt64}}"),
+            OutputFormat::Csv,
+            &[("target", "2")],
+        )
+        .await
+        .expect("query_with_format_and_params 必须成功");
+    assert!(formatted_params.contains("beta"), "{formatted_params}");
+
+    hit("fn", "ClickHousePool::query_json_each_row");
+    let json_rows = pool
+        .query_json_each_row(&format!("SELECT name FROM {table} WHERE id = 1"))
+        .await
+        .expect("query_json_each_row 必须成功");
+    assert_eq!(json_rows.len(), 2);
+    assert_eq!(json_rows[0]["name"], json!("alpha"));
+
+    hit("fn", "ClickHousePool::query_json_each_row_with_params");
+    let json_params = pool
+        .query_json_each_row_with_params(
+            &format!("SELECT name FROM {table} WHERE id = {{target:UInt64}}"),
+            &[("target", "2")],
+        )
+        .await
+        .expect("query_json_each_row_with_params 必须成功");
+    assert_eq!(json_params.len(), 2);
+    assert_eq!(json_params[0]["name"], json!("beta"));
+
+    hit("fn", "ClickHousePool::for_each_page");
+    let paged_total = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let paged_cb = paged_total.clone();
+    pool.for_each_page(
+        &format!("SELECT name FROM {table} ORDER BY name, id"),
+        BatchReadOptions::default().page_size(3),
+        move |page| {
+            let paged_cb = paged_cb.clone();
+            async move {
+                paged_cb.fetch_add(page.len(), std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+        },
+    )
+    .await
+    .expect("for_each_page 必须成功");
+    assert_eq!(
+        paged_total.load(std::sync::atomic::Ordering::SeqCst),
+        4,
+        "两轮写入共 4 行，分页必须取全"
+    );
+
+    hit("fn", "ClickHousePool::for_each_page_with_params");
+    let filtered_total = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let filtered_cb = filtered_total.clone();
+    pool.for_each_page_with_params(
+        &format!("SELECT name FROM {table} WHERE id >= {{min_id:UInt64}} ORDER BY id"),
+        &[("min_id", "2")],
+        BatchReadOptions::default().page_size(10),
+        move |page| {
+            let filtered_cb = filtered_cb.clone();
+            async move {
+                filtered_cb.fetch_add(page.len(), std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+        },
+    )
+    .await
+    .expect("for_each_page_with_params 必须成功");
+    assert_eq!(
+        filtered_total.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "id >= 2 的行数为 2"
+    );
+
     // 真实远端错误路径：走服务端返回的 Backend 类错误，且不可重试。
     let backend_error = pool
         .query("SELECT * FROM clickhousex_e2e_definitely_missing")
@@ -843,6 +998,90 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
             .expect("client query_with_params 必须成功"),
         vec![vec!["10".to_owned()]]
     );
+
+    // —— 批量读（client）：格式化 + JSONEachRow + 分页 —=
+    hit("fn", "ClickHouseClient::query_with_format");
+    let client_formatted = client
+        .query_with_format(
+            &format!("SELECT id FROM {table}_c ORDER BY id"),
+            OutputFormat::JsonCompactEachRowWithNames,
+        )
+        .await
+        .expect("client query_with_format 必须成功");
+    assert!(client_formatted.contains("\"id\""), "{client_formatted}");
+
+    hit("fn", "ClickHouseClient::query_with_format_and_params");
+    let client_fmt_params = client
+        .query_with_format_and_params(
+            &format!("SELECT id FROM {table}_c WHERE id = {{target:UInt64}}"),
+            OutputFormat::CsvWithNames,
+            &[("target", "9")],
+        )
+        .await
+        .expect("client query_with_format_and_params 必须成功");
+    assert!(client_fmt_params.contains("9"), "{client_fmt_params}");
+
+    hit("fn", "ClickHouseClient::query_json_each_row");
+    let client_json = client
+        .query_json_each_row(&format!("SELECT id FROM {table}_c ORDER BY id"))
+        .await
+        .expect("client query_json_each_row 必须成功");
+    assert_eq!(client_json.len(), 2);
+    assert_eq!(client_json[0]["id"], json!(9));
+
+    hit("fn", "ClickHouseClient::query_json_each_row_with_params");
+    let client_json_params = client
+        .query_json_each_row_with_params(
+            &format!("SELECT id FROM {table}_c WHERE id = {{target:UInt64}}"),
+            &[("target", "10")],
+        )
+        .await
+        .expect("client query_json_each_row_with_params 必须成功");
+    assert_eq!(client_json_params.len(), 1);
+    assert_eq!(client_json_params[0]["id"], json!(10));
+
+    hit("fn", "ClickHouseClient::for_each_page");
+    let client_paged = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let client_paged_cb = client_paged.clone();
+    client
+        .for_each_page(
+            &format!("SELECT id FROM {table}_c ORDER BY id"),
+            BatchReadOptions::default().page_size(1),
+            move |page| {
+                let client_paged_cb = client_paged_cb.clone();
+                async move {
+                    client_paged_cb.fetch_add(page.len(), std::sync::atomic::Ordering::SeqCst);
+                    Ok(())
+                }
+            },
+        )
+        .await
+        .expect("client for_each_page 必须成功");
+    assert_eq!(
+        client_paged.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "client 分页必须取全 2 行"
+    );
+
+    hit("fn", "ClickHouseClient::for_each_page_with_params");
+    let client_filtered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let client_filtered_cb = client_filtered.clone();
+    client
+        .for_each_page_with_params(
+            &format!("SELECT id FROM {table}_c WHERE id = {{target:UInt64}}"),
+            &[("target", "10")],
+            BatchReadOptions::default(),
+            move |page| {
+                let client_filtered_cb = client_filtered_cb.clone();
+                async move {
+                    client_filtered_cb.fetch_add(page.len(), std::sync::atomic::Ordering::SeqCst);
+                    Ok(())
+                }
+            },
+        )
+        .await
+        .expect("client for_each_page_with_params 必须成功");
+    assert_eq!(client_filtered.load(std::sync::atomic::Ordering::SeqCst), 1);
 
     // —— 统计快照：7 个字段逐条读出 ——
     hit("type", "ClickHousePoolStats");

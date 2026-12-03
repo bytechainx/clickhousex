@@ -7,6 +7,7 @@
 //! 两者共享同一套请求原语：`execute`（DDL/DML）、`query` /
 //! `query_with_params`（返回行）、`insert_json_each_row` / `insert_batch`（写入）。
 
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
 use std::sync::Arc;
 
@@ -63,6 +64,80 @@ impl BatchInsertOptions {
     #[must_use]
     pub fn batch_size(mut self, batch_size: usize) -> Self {
         self.batch_size = batch_size;
+        self
+    }
+}
+
+/// 查询结果输出格式（对应 ClickHouse `FORMAT` 子句）。
+///
+/// 只覆盖行式文本协议族；二进制 `Native` 等格式不在本枚举范围内。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum OutputFormat {
+    /// `TabSeparated`：制表符分隔，`query` 系列方法的现有行为。
+    #[default]
+    TabSeparated,
+    /// `JSONEachRow`：每行一个 JSON object。
+    JsonEachRow,
+    /// `JSONCompact`：紧凑 JSON 数组（含列名行）。
+    JsonCompact,
+    /// `JSONCompactEachRowWithNames`：每行一个 JSON object，键为列名。
+    JsonCompactEachRowWithNames,
+    /// `CSV`：逗号分隔。
+    Csv,
+    /// `CSVWithNames`：首行列名的逗号分隔。
+    CsvWithNames,
+}
+
+impl OutputFormat {
+    /// ClickHouse `FORMAT` 子句使用的格式名。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TabSeparated => "TabSeparated",
+            Self::JsonEachRow => "JSONEachRow",
+            Self::JsonCompact => "JSONCompact",
+            Self::JsonCompactEachRowWithNames => "JSONCompactEachRowWithNames",
+            Self::Csv => "CSV",
+            Self::CsvWithNames => "CSVWithNames",
+        }
+    }
+}
+
+/// 分页读选项。
+///
+/// 每页通过一次独立 HTTP 请求获取，调用方逐页消费，单页内存占用有界；
+/// 不同页之间不共享事务快照，并发写入可能导致页间数据漂移——需要稳定快照时
+/// 应在 SQL 内使用 `ORDER BY` 并接受「分页期间数据变化」的语义，或改用
+/// `FINAL` / 时间分区等服务端一致性手段（本 crate 不做快照保证）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatchReadOptions {
+    /// 每页最大行数（0 会被抬升为 1）。
+    pub page_size: usize,
+    /// 最大页数（0 表示不限；达到上限后正常返回 `Ok(())`）。
+    pub max_pages: usize,
+}
+
+impl Default for BatchReadOptions {
+    fn default() -> Self {
+        Self {
+            page_size: 1000,
+            max_pages: 0,
+        }
+    }
+}
+
+impl BatchReadOptions {
+    /// 设置每页最大行数。
+    #[must_use]
+    pub fn page_size(mut self, page_size: usize) -> Self {
+        self.page_size = page_size;
+        self
+    }
+
+    /// 设置最大页数（0 表示不限）。
+    #[must_use]
+    pub fn max_pages(mut self, max_pages: usize) -> Self {
+        self.max_pages = max_pages;
         self
     }
 }
@@ -264,6 +339,138 @@ macro_rules! impl_connection_api {
                 Ok(())
             }
 
+            /// 以指定输出格式执行查询并返回原始响应文本。
+            ///
+            /// `sql` 末尾不得自带 `FORMAT` 子句（由本方法统一追加）；
+            /// 响应正文不回显到错误消息。
+            ///
+            /// 重试语义同 [`query_text`](Self::query_text)。
+            pub async fn query_with_format(
+                &self,
+                sql: &str,
+                format: OutputFormat,
+            ) -> ClickHouseResult<String> {
+                let text = self
+                    .inner
+                    .post_query_read(&sql_with_format(sql, format)?, &[])
+                    .await?;
+                Ok(text)
+            }
+
+            /// 带查询参数 + 指定输出格式执行查询并返回原始响应文本。
+            ///
+            /// 参数规则同 [`query_with_params`](Self::query_with_params)；
+            /// `sql` 末尾不得自带 `FORMAT` 子句。
+            pub async fn query_with_format_and_params(
+                &self,
+                sql: &str,
+                format: OutputFormat,
+                params: &[(&str, &str)],
+            ) -> ClickHouseResult<String> {
+                validate_params(params)?;
+                let text = self
+                    .inner
+                    .post_query_read(&sql_with_format(sql, format)?, params)
+                    .await?;
+                Ok(text)
+            }
+
+            /// 以 `JSONEachRow` 执行查询并把每行解析为 JSON object。
+            ///
+            /// 任一行不是合法 JSON 时返回 [`ClickHouseError::Serialization`]，
+            /// 错误消息不回显响应正文。
+            pub async fn query_json_each_row(&self, sql: &str) -> ClickHouseResult<Vec<Value>> {
+                let text = self
+                    .query_with_format(sql, OutputFormat::JsonEachRow)
+                    .await?;
+                parse_json_each_row(&text)
+            }
+
+            /// 带查询参数以 `JSONEachRow` 执行查询并解析为 JSON object 列表。
+            pub async fn query_json_each_row_with_params(
+                &self,
+                sql: &str,
+                params: &[(&str, &str)],
+            ) -> ClickHouseResult<Vec<Value>> {
+                let text = self
+                    .query_with_format_and_params(sql, OutputFormat::JsonEachRow, params)
+                    .await?;
+                parse_json_each_row(&text)
+            }
+
+            /// 分页读：按 `page_size` 逐页请求，每页解析为 `TabSeparated` 行列后
+            /// 交给回调 `f` 消费；某页返回行数不足 `page_size` 时结束。
+            ///
+            /// `sql` 不得包含 `LIMIT` / `OFFSET` / `FORMAT` 子句（分页子句由本方法
+            /// 追加）；为获得确定性页序，`sql` 应包含 `ORDER BY`。页数达到
+            /// `options.max_pages`（非 0 时）后正常返回 `Ok(())`。
+            ///
+            /// 回调返回 `Err` 时立即中止并上抛；每次取页走读路径重试语义。
+            pub async fn for_each_page<F, Fut>(
+                &self,
+                sql: &str,
+                options: BatchReadOptions,
+                mut f: F,
+            ) -> ClickHouseResult<()>
+            where
+                F: FnMut(Vec<Vec<String>>) -> Fut,
+                Fut: Future<Output = ClickHouseResult<()>>,
+            {
+                self.for_each_page_impl(sql, &[], options, &mut f).await
+            }
+
+            /// 带查询参数的分页读，规则同 [`for_each_page`](Self::for_each_page)。
+            pub async fn for_each_page_with_params<F, Fut>(
+                &self,
+                sql: &str,
+                params: &[(&str, &str)],
+                options: BatchReadOptions,
+                f: F,
+            ) -> ClickHouseResult<()>
+            where
+                F: FnMut(Vec<Vec<String>>) -> Fut,
+                Fut: Future<Output = ClickHouseResult<()>>,
+            {
+                validate_params(params)?;
+                let mut f = f;
+                self.for_each_page_impl(sql, params, options, &mut f).await
+            }
+
+            /// 分页读的共享实现：`params` 已校验，`f` 逐页接收解析后的行。
+            async fn for_each_page_impl<F, Fut>(
+                &self,
+                sql: &str,
+                params: &[(&str, &str)],
+                options: BatchReadOptions,
+                f: &mut F,
+            ) -> ClickHouseResult<()>
+            where
+                F: FnMut(Vec<Vec<String>>) -> Fut,
+                Fut: Future<Output = ClickHouseResult<()>>,
+            {
+                let base = normalize_page_sql(sql)?;
+                let page_size = options.page_size.max(1);
+                let mut offset = 0usize;
+                let mut pages = 0usize;
+                loop {
+                    if options.max_pages > 0 && pages >= options.max_pages {
+                        return Ok(());
+                    }
+                    let page_sql = format!("{base} LIMIT {page_size} OFFSET {offset}");
+                    let text = self.inner.post_query_read(&page_sql, params).await?;
+                    let rows = parse_tab_separated_rows(&text);
+                    let drained = rows.len() < page_size;
+                    if !rows.is_empty() {
+                        f(rows).await?;
+                    }
+                    pages += 1;
+                    offset = offset.saturating_add(page_size);
+                    if drained {
+                        return Ok(());
+                    }
+                }
+            }
+
             /// 当前统计快照。
             #[must_use]
             pub fn stats(&self) -> ClickHousePoolStats {
@@ -354,6 +561,29 @@ pub fn parse_tab_separated_rows(text: &str) -> Vec<Vec<String>> {
     rows
 }
 
+/// 解析 ClickHouse `JSONEachRow` 响应为 JSON 值列表。
+///
+/// 跳过空行；任一行不是合法 JSON 时返回 [`ClickHouseError::Serialization`]，
+/// 错误消息不回显响应正文。纯函数。
+///
+/// # Errors
+///
+/// 任一非空行 JSON 解析失败时返回 [`ClickHouseError::Serialization`]。
+pub fn parse_json_each_row(text: &str) -> ClickHouseResult<Vec<Value>> {
+    let mut rows = Vec::new();
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        rows.push(serde_json::from_str(line).map_err(|_| {
+            ClickHouseError::Serialization(
+                "JSONEachRow 响应行解析失败（响应正文已省略）".to_owned(),
+            )
+        })?);
+    }
+    Ok(rows)
+}
+
 /// 计算分块范围：`(start, end)` 半开区间。
 ///
 /// `max_per_chunk` 为 0 时抬升为 1；`total` 为 0 时返回空。纯函数。
@@ -394,7 +624,8 @@ mod inner;
 mod transport;
 
 use transport::{
-    build_url, encode_rows, join_lines, split_by_bytes, validate_ident, validate_params,
+    build_url, encode_rows, join_lines, normalize_page_sql, split_by_bytes, sql_with_format,
+    validate_ident, validate_params,
 };
 
 // 仅测试段使用（`mtLS` 与 HTTP 错误映射的用例）。
@@ -554,6 +785,68 @@ mod tests {
         assert_eq!(clickhouse_server_code(b"not a ClickHouse exception"), None);
         assert_eq!(clickhouse_server_code(&[0xff, 0xfe]), None);
         assert_eq!(clickhouse_server_code(b"Code: abc"), None);
+    }
+
+    #[test]
+    fn batch_read_options_default_and_builders() {
+        let options = BatchReadOptions::default();
+        assert_eq!(options.page_size, 1000);
+        assert_eq!(options.max_pages, 0);
+
+        let tuned = BatchReadOptions::default().page_size(50).max_pages(3);
+        assert_eq!(tuned.page_size, 50);
+        assert_eq!(tuned.max_pages, 3);
+    }
+
+    #[test]
+    fn output_format_maps_to_clickhouse_names() {
+        assert_eq!(OutputFormat::default(), OutputFormat::TabSeparated);
+        assert_eq!(OutputFormat::TabSeparated.as_str(), "TabSeparated");
+        assert_eq!(OutputFormat::JsonEachRow.as_str(), "JSONEachRow");
+        assert_eq!(
+            OutputFormat::JsonCompactEachRowWithNames.as_str(),
+            "JSONCompactEachRowWithNames"
+        );
+        assert_eq!(OutputFormat::Csv.as_str(), "CSV");
+        assert_eq!(OutputFormat::CsvWithNames.as_str(), "CSVWithNames");
+    }
+
+    #[test]
+    fn sql_with_format_normalizes_and_appends() {
+        let sql = sql_with_format("  SELECT 1 ;  \n", OutputFormat::JsonEachRow)
+            .expect("格式化 SQL 必须成功");
+        assert_eq!(sql, "SELECT 1 FORMAT JSONEachRow");
+
+        assert!(sql_with_format("   ;  ", OutputFormat::Csv).is_err());
+        assert!(sql_with_format("", OutputFormat::TabSeparated).is_err());
+    }
+
+    #[test]
+    fn normalize_page_sql_rejects_conflicting_clauses() {
+        assert_eq!(
+            normalize_page_sql("SELECT id FROM t ORDER BY id").expect("合法分页 SQL"),
+            "SELECT id FROM t ORDER BY id"
+        );
+        for bad in [
+            "SELECT id FROM t LIMIT 5",
+            "SELECT id FROM t OFFSET 3",
+            "SELECT id FROM t FORMAT JSONEachRow",
+            "SELECT id FROM t limit 5",
+        ] {
+            assert!(normalize_page_sql(bad).is_err(), "冲突子句必须拒绝: {bad}");
+        }
+    }
+
+    #[test]
+    fn parse_json_each_row_skips_blank_and_rejects_bad_line() {
+        let rows = parse_json_each_row("{\"a\":1}\n\n{\"b\":2}\n").expect("解析必须成功");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["a"], serde_json::json!(1));
+
+        let error = parse_json_each_row("{\"a\":1}\nnot-json\n").expect_err("坏行必须失败");
+        assert!(matches!(error, ClickHouseError::Serialization(_)));
+        assert!(!error.to_string().contains("not-json"));
+        assert!(parse_json_each_row("").expect("空文本").is_empty());
     }
 
     #[test]

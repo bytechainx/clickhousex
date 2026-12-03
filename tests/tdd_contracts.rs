@@ -20,6 +20,9 @@
 //! // TDD-PROBE: ClickHouseClient::query | 变异：query 丢弃响应文本（解析结果恒为空） | 红=query_parses_tab_separated_rows | 绿=query_parses_tab_separated_rows
 //! // TDD-PROBE: ClickHouseClient::insert_batch | 变异：insert_batch 忽略分块选项，整批单请求发送 | 红=insert_batch_chunks_by_rows | 绿=insert_batch_chunks_by_rows
 //! // TDD-PROBE: ClickHouseError::is_retryable | 变异：Timeout 由可重试改为不可重试 | 红=is_retryable_classifies_transient_errors | 绿=is_retryable_classifies_transient_errors
+//! // TDD-PROBE: ClickHouseClient::query_with_format | 变异：不追加 FORMAT 子句，按 TabSeparated 返回 | 红=query_with_format_appends_format_clause | 绿=query_with_format_appends_format_clause
+//! // TDD-PROBE: ClickHouseClient::query_json_each_row | 变异：跳过行解析恒返回空 Vec | 红=query_json_each_row_parses_lines | 绿=query_json_each_row_parses_lines
+//! // TDD-PROBE: ClickHouseClient::for_each_page | 变异：忽略 page_size/max_pages，单请求取全量 | 红=for_each_page_walks_offsets_until_short_page | 绿=for_each_page_walks_offsets_until_short_page
 
 use std::sync::Mutex;
 use std::time::Duration;

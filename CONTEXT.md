@@ -31,6 +31,15 @@ _Avoid_: 写入（`execute` 同样用于 DDL，语义比写入宽）
 `Vec<Vec<String>>`；它不携带列类型，把文本转成业务类型是调用方的责任。
 _Avoid_: 行集（容易误解为已完成类型反序列化的结构）
 
+**输出格式**（`OutputFormat`）：`query_with_format` 系列追加到 SQL 末尾的 ClickHouse
+`FORMAT` 子句取值；只覆盖行式文本协议族，不含 `Native` 等二进制格式。
+_Avoid_: 响应格式（容易与 HTTP `Content-Type` 混淆）
+
+**分页读**（`for_each_page`）：客户端按 `BatchReadOptions.page_size` 追加
+`LIMIT/OFFSET` 逐页请求、每页 `TabSeparated` 解析后交给回调的读路径；页与页之间
+**不共享快照**，并发写入可能导致页间数据漂移。
+_Avoid_: 流式读（响应体仍整页载入内存，「流式」只是页间逐步交付）
+
 **批量写入**（`insert_batch`）：按 `BatchInsertOptions` 的 `max_rows_per_chunk` /
 `max_bytes_per_chunk` 切成若干分块、每块一次独立 HTTP 请求的写入；分块之间**不承诺原子性**。
 _Avoid_: 事务写入（没有任何跨块回滚语义）
