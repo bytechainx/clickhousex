@@ -28,8 +28,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use clickhousex::{
-    BatchInsertOptions, ClickHouseClient, ClickHouseConfig, ClickHouseError, ClickHousePool,
-    ENV_DATABASE, ENV_HOST, ENV_HTTP_PORT, ENV_PASSWORD, ENV_USER,
+    BatchInsertOptions, BatchReadOptions, ClickHouseClient, ClickHouseConfig, ClickHouseError,
+    ClickHousePool, OutputFormat, ENV_DATABASE, ENV_HOST, ENV_HTTP_PORT, ENV_PASSWORD, ENV_USER,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -387,4 +387,90 @@ fn is_retryable_classifies_transient_errors() {
     for error in permanent {
         assert!(!error.is_retryable(), "{error:?} 不应可重试");
     }
+}
+
+/// 入口 12：`ClickHouseClient::query_with_format` 必须把 `FORMAT` 子句追加到规范化 SQL。
+#[tokio::test]
+async fn query_with_format_appends_format_clause() {
+    let (port, server) = spawn_mock(vec![MockResponse::ok("{\"id\":1}\n")]).await;
+    let client = ClickHouseClient::new(local_config(port, 4)).expect("构造客户端");
+
+    let text = client
+        .query_with_format("SELECT id FROM demo;", OutputFormat::JsonEachRow)
+        .await
+        .expect("格式化查询必须成功");
+    assert_eq!(text, "{\"id\":1}\n");
+
+    let requests = collect_requests(server).await;
+    assert!(
+        requests[0].contains("SELECT id FROM demo FORMAT JSONEachRow"),
+        "request={}",
+        requests[0]
+    );
+    assert!(
+        !requests[0].contains("demo; FORMAT"),
+        "分号必须被规范化剥掉"
+    );
+}
+
+/// 入口 13：`ClickHouseClient::query_json_each_row` 必须逐行解析 JSONEachRow 响应。
+#[tokio::test]
+async fn query_json_each_row_parses_lines() {
+    let (port, server) = spawn_mock(vec![MockResponse::ok(
+        "{\"id\":1,\"name\":\"a\"}\n{\"id\":2,\"name\":\"b\"}\n",
+    )])
+    .await;
+    let client = ClickHouseClient::new(local_config(port, 4)).expect("构造客户端");
+
+    let rows = client
+        .query_json_each_row("SELECT id, name FROM demo")
+        .await
+        .expect("JSONEachRow 查询必须成功");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["name"], serde_json::json!("a"));
+
+    let requests = collect_requests(server).await;
+    assert!(requests[0].contains("FORMAT JSONEachRow"));
+}
+
+/// 入口 14：`ClickHouseClient::for_each_page` 必须按 `page_size` 逐页取数直到短页。
+#[tokio::test]
+async fn for_each_page_walks_offsets_until_short_page() {
+    // page_size=2：第 1、2 页满（2 行），第 3 页 1 行触发结束。
+    let (port, server) = spawn_mock(vec![
+        MockResponse::ok("1\ta\n2\tb\n"),
+        MockResponse::ok("3\tc\n4\td\n"),
+        MockResponse::ok("5\te\n"),
+    ])
+    .await;
+    let client = ClickHouseClient::new(local_config(port, 4)).expect("构造客户端");
+
+    let seen = std::sync::Arc::new(Mutex::new(Vec::<Vec<Vec<String>>>::new()));
+    let seen_cb = seen.clone();
+    client
+        .for_each_page(
+            "SELECT id, name FROM demo ORDER BY id",
+            BatchReadOptions::default().page_size(2),
+            move |page| {
+                let seen_cb = seen_cb.clone();
+                async move {
+                    seen_cb.lock().expect("锁中毒").push(page);
+                    Ok(())
+                }
+            },
+        )
+        .await
+        .expect("分页读必须成功");
+
+    {
+        let seen = seen.lock().expect("锁中毒");
+        assert_eq!(seen.len(), 3);
+        assert_eq!(seen[2], vec![vec!["5".to_owned(), "e".to_owned()]]);
+    }
+
+    let requests = collect_requests(server).await;
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0].contains("LIMIT 2 OFFSET 0"), "{}", requests[0]);
+    assert!(requests[1].contains("LIMIT 2 OFFSET 2"), "{}", requests[1]);
+    assert!(requests[2].contains("LIMIT 2 OFFSET 4"), "{}", requests[2]);
 }
