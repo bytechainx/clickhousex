@@ -72,7 +72,7 @@
 //! # 配置
 //!
 //! 环境变量前缀为 `FOUNDATIONX_CLICKHOUSEX_`，可用常量（如
-//! [`ENV_HOST`](crate::ENV_HOST)）避免硬编码字符串。
+//! [`ENV_HOST`]）避免硬编码字符串。
 
 #![cfg_attr(
     test,
@@ -84,6 +84,7 @@
     )
 )]
 #![deny(missing_docs)]
+#![deny(unreachable_pub)]
 #![forbid(unsafe_code)]
 
 mod client;
