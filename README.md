@@ -91,7 +91,7 @@ client.ping().await?;
 
 ### 写路径不重试
 
-`execute` / `insert_batch` / `insert_json_each_row` 不重试：`RetryConfig::enabled` 只开关读路径（`query` / `query_text` / `query_with_params` / `ping` / `health_check`），写路径没有库内重试入口，该开关打不开写重试。`enabled = false` 时读路径退化为单次请求。调用方若确认写入幂等，须在库外自行编排重试并承担重复写入风险。
+`execute` / `insert_batch` / `insert_json_each_row` 不重试：`RetryConfig::enabled` 只开关读路径（`query` / `query_text` / `query_with_params` / `query_with_format` / `query_with_format_and_params` / `query_json_each_row` / `query_json_each_row_with_params` / `for_each_page` / `for_each_page_with_params` / `ping` / `health_check`），写路径没有库内重试入口，该开关打不开写重试。`enabled = false` 时读路径退化为单次请求。调用方若确认写入幂等，须在库外自行编排重试并承担重复写入风险。
 
 ### 示例
 
@@ -128,8 +128,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `ClickHousePoolStats` | 运行时计数：`total` / `open` / `in_flight` / `waiters` / `ok` / `error` / `closed` |
 | `ClickHouseHealth` | 健康检查结果：`healthy` / `version` / `latency_ms` |
 | `BatchInsertOptions` | 批量写入分块：`max_rows_per_chunk` / `max_bytes_per_chunk` / `batch_size` |
+| `BatchReadOptions` | 分页读：`page_size` / `max_pages`（0 表示不限页数） |
+| `OutputFormat` | 查询输出格式：`TabSeparated` / `JsonEachRow` / `JsonCompact` / `JsonCompactEachRowWithNames` / `Csv` / `CsvWithNames` |
 | `ClickHouseError` / `ClickHouseResult` | 统一错误类型与 `Result` 别名 |
-| `parse_tab_separated_rows` / `chunk_ranges` / `build_query_url` | 纯函数工具（便于复用与测试） |
+| `RetryConfig` | 读路径退避：`max_retries` / `initial_delay` / `max_delay` / `enabled`（只开关读路径） |
+| `parse_tab_separated_rows` / `parse_json_each_row` / `chunk_ranges` / `build_query_url` | 纯函数工具（便于复用与测试） |
 
 数据面方法（`ClickHouseClient` 与 `ClickHousePool` 均提供）：
 
@@ -140,6 +143,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `execute(sql)` | 执行 DDL / DML，不读取结果集 |
 | `query(sql)` / `query_with_params(sql, params)` | 返回 `Vec<Vec<String>>`（`TabSeparated`） |
 | `query_text(sql)` | 返回原始响应文本 |
+| `query_with_format(sql, format)` / `query_with_format_and_params(sql, format, params)` | 按 `OutputFormat` 指定 `FORMAT` 执行查询，返回原始响应文本 |
+| `query_json_each_row(sql)` / `query_json_each_row_with_params(sql, params)` | 以 `JSONEachRow` 查询并解析每行为 `serde_json::Value` |
+| `for_each_page(sql, options, f)` / `for_each_page_with_params(sql, params, options, f)` | `LIMIT/OFFSET` 分页读并逐页交给异步回调 `f` |
 | `insert_json_each_row(table, rows)` | 写入 `JSONEachRow`（每行必须是 JSON object） |
 | `insert_batch(table, rows, options)` | 分块批量写入，每个分块一次独立 HTTP 请求 |
 | `stats()` / `is_closed()` / `close()` / `config()` | 运行时状态与生命周期 |
