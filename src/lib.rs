@@ -65,7 +65,8 @@
 //! | [`ClickHouseHealth`] | 健康检查结果 |
 //! | [`BatchInsertOptions`] | 批量写入分块选项 |
 //! | [`BatchReadOptions`] | 分页读选项（`page_size` / `max_pages`） |
-//! | [`OutputFormat`] | 查询输出格式（`TabSeparated` / `JSONEachRow` / `JSONCompact` / `JSONCompactEachRowWithNames` / `CSV` / `CSVWithNames`） |
+//! | [`RetryConfig`] | 读路径重试配置 |
+//! | [`OutputFormat`] | 查询输出格式（`TabSeparated` / `JsonEachRow` / `JsonCompact` / `JsonCompactEachRowWithNames` / `Csv` / `CsvWithNames`） |
 //! | [`ClickHouseError`] / [`ClickHouseResult`] | 错误类型与 `Result` 别名 |
 //! | [`parse_tab_separated_rows`] / [`parse_json_each_row`] / [`chunk_ranges`] / [`build_query_url`] | 纯函数工具 |
 //!

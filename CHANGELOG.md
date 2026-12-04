@@ -6,7 +6,7 @@
 本仓库代码自 `xhyper.rs` 的 `crates/platform/drivers/clickhouse` 抽取而来（抽取时点为 `0.4.6`）。
 该工程内的版本线不在本文件中延续，本仓库从 `0.1.0` 重新起算。
 
-## [Unreleased]
+## [0.2.0] - 2026-12-04
 
 ### 新增
 
@@ -27,7 +27,9 @@
 
 ### 文档
 
-- 文档对齐 `RetryConfig` 已实现语义：`docs/API.md` 公开面补 `RetryConfig`，读路径默认退避、写路径不重试；`docs/API.md` / `docs/标准.md` 版本号更正为 `0.1.3`；`CONTEXT.md` 澄清「不发请求」只适用于 `ClickHouseClient::new`，`ClickHousePool::connect` 返回前会 ping；`src/retry.rs` rustdoc 更正 `enabled` 只开关读路径。只改文档与注释，不改行为。
+- 修复 rustdoc 链接，公开与私有文档以零警告生成。启用 `#![deny(unreachable_pub)]`，并将 `MAX_RETRIES` 收为模块私有常量。
+
+- 文档对齐 `RetryConfig` 已实现语义：`docs/API.md` 公开面补 `RetryConfig`，读路径默认退避、写路径不重试；`docs/API.md` / `docs/标准.md` 版本号同步至 `0.2.0`；`CONTEXT.md` 澄清「不发请求」只适用于 `ClickHouseClient::new`，`ClickHousePool::connect` 返回前会 ping；`src/retry.rs` rustdoc 更正 `enabled` 只开关读路径。只改文档与注释，不改行为。
 
 ### 破坏性变更
 
@@ -36,6 +38,8 @@
   （供应链可重现，见组织基线 `R-SEC-009` / `R-DEP-005`）。
 
 ### 修复
+
+- 将 `pin-project-lite` 从已撤回的 `0.2.17` 更新至 `0.2.19`。
 
 - **`close()` 增加排空超时兜底**（对抗审查 P1-2）：等待在途操作释放全部背压
   额度时显式包裹 2×`timeout` 的截止时间，防止异常路径下 close 无限期阻塞；
