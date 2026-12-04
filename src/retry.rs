@@ -10,7 +10,7 @@
 //!
 //! # 非幂等写入约束
 //!
-//! 组织规则 R-RT-031 要求非幂等写操作默认不重试。本 crate 在 [`super::Inner::post_query`]
+//! 组织规则 R-RT-031 要求非幂等写操作默认不重试。本 crate 在 `Inner`
 //! 层区分读写路径：`execute`、`insert_batch`、`insert_json_each_row` 等写操作不经重试；
 //! 仅 `query`、`query_text`、`query_with_params`、`ping`、`health_check`
 //! 等查询/连接类路径启用重试。[`RetryConfig::enabled`] 只开关读路径；写路径没有库内入口。
@@ -24,7 +24,7 @@ use tracing::debug;
 use crate::error::{ClickHouseError, ClickHouseResult};
 
 /// 重试次数硬上界，防止错误配置造成无界放大。
-pub const MAX_RETRIES: u32 = 10;
+const MAX_RETRIES: u32 = 10;
 
 /// 重试配置。
 ///
@@ -75,7 +75,7 @@ impl RetryConfig {
     /// 校验配置合法性；失败返回 [`ClickHouseError::Config`]。
     ///
     /// 校验规则：
-    /// - `max_retries` 不得超过 [`MAX_RETRIES`]；
+    /// - `max_retries` 不得超过 `MAX_RETRIES`；
     /// - `max_delay` 不得小于 `initial_delay`；
     /// - `initial_delay` 与 `max_delay` 均不得为零（启用重试时）。
     pub fn validate(&self) -> ClickHouseResult<()> {
