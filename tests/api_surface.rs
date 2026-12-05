@@ -9,8 +9,8 @@
 use clickhousex::{
     BatchInsertOptions, BatchReadOptions, ClickHouseClient, ClickHouseConfig,
     ClickHouseConfigBuilder, ClickHouseError, ClickHouseHealth, ClickHousePool,
-    ClickHousePoolStats, OutputFormat, DEFAULT_DATABASE, DEFAULT_HTTP_PORT, DEFAULT_USER,
-    ENV_PREFIX,
+    ClickHousePoolStats, OutputFormat, QueryOptions, DEFAULT_DATABASE, DEFAULT_HTTP_PORT,
+    DEFAULT_USER, ENV_PREFIX,
 };
 
 fn assert_send_sync<T: Send + Sync>() {}
@@ -27,6 +27,7 @@ fn public_types_are_send_sync_clone() {
     assert_send_sync::<ClickHouseHealth>();
     assert_send_sync::<BatchInsertOptions>();
     assert_send_sync::<BatchReadOptions>();
+    assert_send_sync::<QueryOptions>();
     assert_send_sync::<OutputFormat>();
     assert_send_sync::<ClickHouseError>();
 
@@ -38,6 +39,7 @@ fn public_types_are_send_sync_clone() {
     assert_clone::<ClickHouseHealth>();
     assert_clone::<BatchInsertOptions>();
     assert_clone::<BatchReadOptions>();
+    assert_clone::<QueryOptions>();
     assert_clone::<OutputFormat>();
 
     // 克隆后的句柄共享同一份内部状态。

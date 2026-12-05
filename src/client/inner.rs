@@ -5,6 +5,7 @@
 //! 只把门面与 `impl_connection_api!` 实际调用到的方法标为 `pub(super)`；
 //! `ensure_open` / `acquire` / `post_query_inner` 只被本模块内部调用，保持私有。
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
@@ -127,7 +128,8 @@ impl Inner {
     }
 
     pub(super) async fn ping(&self) -> ClickHouseResult<()> {
-        let body = self.post_query_read("SELECT 1", &[]).await?;
+        let empty = BTreeMap::new();
+        let body = self.post_query_read("SELECT 1", &[], &empty).await?;
         if body.trim() != "1" {
             return Err(ClickHouseError::Backend(
                 "ping 响应不符合协议（响应正文已省略）".to_owned(),
@@ -137,11 +139,12 @@ impl Inner {
     }
 
     pub(super) async fn health_check(&self) -> ClickHouseHealth {
+        let empty = BTreeMap::new();
         let started = Instant::now();
         let healthy = self.ping().await.is_ok();
         let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let version = if healthy {
-            self.post_query_read("SELECT version()", &[])
+            self.post_query_read("SELECT version()", &[], &empty)
                 .await
                 .ok()
                 .map(|text| text.trim().to_owned())
@@ -162,10 +165,13 @@ impl Inner {
         sql: &str,
         body_suffix: Option<&str>,
         params: &[(&str, &str)],
+        settings: &BTreeMap<String, String>,
     ) -> ClickHouseResult<String> {
         let _permit = self.acquire().await?;
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let outcome = self.post_query_inner(sql, body_suffix, params).await;
+        let outcome = self
+            .post_query_inner(sql, body_suffix, params, settings)
+            .await;
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         if outcome.is_ok() {
             self.ok.fetch_add(1, Ordering::Relaxed);
@@ -185,12 +191,13 @@ impl Inner {
         &self,
         sql: &str,
         params: &[(&str, &str)],
+        settings: &BTreeMap<String, String>,
     ) -> ClickHouseResult<String> {
         if !self.config.retry.enabled {
-            return self.post_query(sql, None, params).await;
+            return self.post_query(sql, None, params, settings).await;
         }
         execute_with_retry(&self.config.retry, "clickhouse.query", || {
-            self.post_query(sql, None, params)
+            self.post_query(sql, None, params, settings)
         })
         .await
     }
@@ -200,9 +207,10 @@ impl Inner {
         sql: &str,
         body_suffix: Option<&str>,
         params: &[(&str, &str)],
+        settings: &BTreeMap<String, String>,
     ) -> ClickHouseResult<String> {
         let config = &self.config;
-        let url = build_url(config, params)?;
+        let url = build_url(config, params, settings)?;
         let body = match body_suffix {
             Some(extra) => format!("{sql}\n{extra}"),
             None => sql.to_owned(),

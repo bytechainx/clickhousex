@@ -7,6 +7,7 @@
 //! 两者共享同一套请求原语：`execute`（DDL/DML）、`query` /
 //! `query_with_params`（返回行）、`insert_json_each_row` / `insert_batch`（写入）。
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
 use std::sync::Arc;
@@ -25,7 +26,7 @@ const CLIENT_PERMITS: usize = 1;
 const MAX_IDENT_LEN: usize = 192;
 
 /// 批量插入选项。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchInsertOptions {
     /// 每个 HTTP 请求最大行数（0 会被抬升为 1）。
     pub max_rows_per_chunk: usize,
@@ -33,6 +34,8 @@ pub struct BatchInsertOptions {
     pub max_bytes_per_chunk: usize,
     /// 单次 [`ClickHousePool::insert_batch`] 允许的最大总行数（0 表示不限制）。
     pub batch_size: usize,
+    /// 白名单内的 ClickHouse HTTP 查询参数设置（请求发起前校验并附加到 URL）。
+    pub http_settings: BTreeMap<String, String>,
 }
 
 impl Default for BatchInsertOptions {
@@ -41,6 +44,7 @@ impl Default for BatchInsertOptions {
             max_rows_per_chunk: 1000,
             max_bytes_per_chunk: 0,
             batch_size: 0,
+            http_settings: BTreeMap::new(),
         }
     }
 }
@@ -64,6 +68,29 @@ impl BatchInsertOptions {
     #[must_use]
     pub fn batch_size(mut self, batch_size: usize) -> Self {
         self.batch_size = batch_size;
+        self
+    }
+
+    /// 追加一项白名单内的 ClickHouse HTTP 查询设置（请求发起前校验）。
+    #[must_use]
+    pub fn with_http_setting(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.http_settings.insert(key.into(), value.into());
+        self
+    }
+}
+
+/// 查询与语句执行选项（承载白名单 ClickHouse HTTP 查询参数设置）。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct QueryOptions {
+    /// 白名单内的 ClickHouse HTTP 查询参数设置（请求发起前校验并附加到 URL）。
+    pub http_settings: BTreeMap<String, String>,
+}
+
+impl QueryOptions {
+    /// 追加一项白名单内的 ClickHouse HTTP 查询设置（请求发起前校验）。
+    #[must_use]
+    pub fn with_http_setting(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.http_settings.insert(key.into(), value.into());
         self
     }
 }
@@ -244,7 +271,22 @@ macro_rules! impl_connection_api {
 
             /// 执行不返回结果集的 SQL（DDL / DML）。
             pub async fn execute(&self, sql: &str) -> ClickHouseResult<()> {
-                let _ = self.inner.post_query(sql, None, &[]).await?;
+                let empty = BTreeMap::new();
+                let _ = self.inner.post_query(sql, None, &[], &empty).await?;
+                Ok(())
+            }
+
+            /// 带白名单 HTTP 设置执行不返回结果集的 SQL（DDL / DML）。
+            pub async fn execute_with_options(
+                &self,
+                sql: &str,
+                options: &QueryOptions,
+            ) -> ClickHouseResult<()> {
+                validate_http_settings(&options.http_settings)?;
+                let _ = self
+                    .inner
+                    .post_query(sql, None, &[], &options.http_settings)
+                    .await?;
                 Ok(())
             }
 
@@ -253,14 +295,16 @@ macro_rules! impl_connection_api {
             /// 瞬时错误按 [`RetryConfig`](crate::RetryConfig) 自动重试；
             /// 永久错误立即上抛。
             pub async fn query_text(&self, sql: &str) -> ClickHouseResult<String> {
-                self.inner.post_query_read(sql, &[]).await
+                let empty = BTreeMap::new();
+                self.inner.post_query_read(sql, &[], &empty).await
             }
 
             /// 执行查询并按行返回结果（`TabSeparated`）。
             ///
             /// 重试语义同 [`query_text`](Self::query_text)。
             pub async fn query(&self, sql: &str) -> ClickHouseResult<Vec<Vec<String>>> {
-                let text = self.inner.post_query_read(sql, &[]).await?;
+                let empty = BTreeMap::new();
+                let text = self.inner.post_query_read(sql, &[], &empty).await?;
                 Ok(parse_tab_separated_rows(&text))
             }
 
@@ -276,11 +320,34 @@ macro_rules! impl_connection_api {
                 params: &[(&str, &str)],
             ) -> ClickHouseResult<Vec<Vec<String>>> {
                 validate_params(params)?;
-                let text = self.inner.post_query_read(sql, params).await?;
+                let empty = BTreeMap::new();
+                let text = self.inner.post_query_read(sql, params, &empty).await?;
+                Ok(parse_tab_separated_rows(&text))
+            }
+
+            /// 带查询参数与白名单 HTTP 设置执行查询并按行返回结果。
+            ///
+            /// 参数规则同 [`query_with_params`](Self::query_with_params)；
+            /// `options.http_settings` 仅允许安全白名单内的 ClickHouse HTTP 设置项。
+            pub async fn query_with_options(
+                &self,
+                sql: &str,
+                params: &[(&str, &str)],
+                options: &QueryOptions,
+            ) -> ClickHouseResult<Vec<Vec<String>>> {
+                validate_params(params)?;
+                validate_http_settings(&options.http_settings)?;
+                let text = self
+                    .inner
+                    .post_query_read(sql, params, &options.http_settings)
+                    .await?;
                 Ok(parse_tab_separated_rows(&text))
             }
 
             /// 以 `JSONEachRow` 写入若干行；`rows` 中每个 `Value` 必须是 object。
+            ///
+            /// `table` **有意强制要求裸表名**（禁止 `.` 分隔符，例如 `db.table`）：
+            /// 目标数据库统一由 [`ClickHouseConfig::database`] 经 HTTP `database` 查询参数指定。
             ///
             /// 空 `rows` 直接返回 `Ok(())`（不发起请求）。
             pub async fn insert_json_each_row(
@@ -294,18 +361,22 @@ macro_rules! impl_connection_api {
                 }
                 let body = join_lines(&encode_rows(rows)?);
                 let sql = format!("INSERT INTO {table} FORMAT JSONEachRow");
+                let empty = BTreeMap::new();
                 let _ = self
                     .inner
-                    .post_query(&sql, Some(body.as_str()), &[])
+                    .post_query(&sql, Some(body.as_str()), &[], &empty)
                     .await?;
                 Ok(())
             }
 
             /// 分块批量写入：按 `max_rows_per_chunk` / `max_bytes_per_chunk` 切分，
-            /// 每个分块发出一次独立的 HTTP 请求。
+            /// 每个分块发出一次独立的 HTTP 请求，并附带 `options.http_settings` 白名单设置。
             ///
-            /// 空 `rows` 直接返回 `Ok(())`；总行数超过 `batch_size`（非 0 时）返回
-            /// [`ClickHouseError::Invalid`]。
+            /// `table` **有意强制要求裸表名**（禁止 `.` 分隔符，例如 `db.table`）：
+            /// 目标数据库统一由 [`ClickHouseConfig::database`] 经 HTTP `database` 查询参数指定。
+            ///
+            /// 空 `rows` 直接返回 `Ok(())`（仍先校验 `table` 与 `options.http_settings`）；
+            /// 总行数超过 `batch_size`（非 0 时）返回 [`ClickHouseError::Invalid`]。
             pub async fn insert_batch(
                 &self,
                 table: &str,
@@ -313,6 +384,7 @@ macro_rules! impl_connection_api {
                 options: BatchInsertOptions,
             ) -> ClickHouseResult<()> {
                 validate_ident(table)?;
+                validate_http_settings(&options.http_settings)?;
                 if rows.is_empty() {
                     return Ok(());
                 }
@@ -332,7 +404,7 @@ macro_rules! impl_connection_api {
                         let body = join_lines(&encoded[chunk_start..chunk_end]);
                         let _ = self
                             .inner
-                            .post_query(&sql, Some(body.as_str()), &[])
+                            .post_query(&sql, Some(body.as_str()), &[], &options.http_settings)
                             .await?;
                     }
                 }
@@ -350,9 +422,10 @@ macro_rules! impl_connection_api {
                 sql: &str,
                 format: OutputFormat,
             ) -> ClickHouseResult<String> {
+                let empty = BTreeMap::new();
                 let text = self
                     .inner
-                    .post_query_read(&sql_with_format(sql, format)?, &[])
+                    .post_query_read(&sql_with_format(sql, format)?, &[], &empty)
                     .await?;
                 Ok(text)
             }
@@ -368,9 +441,10 @@ macro_rules! impl_connection_api {
                 params: &[(&str, &str)],
             ) -> ClickHouseResult<String> {
                 validate_params(params)?;
+                let empty = BTreeMap::new();
                 let text = self
                     .inner
-                    .post_query_read(&sql_with_format(sql, format)?, params)
+                    .post_query_read(&sql_with_format(sql, format)?, params, &empty)
                     .await?;
                 Ok(text)
             }
@@ -456,8 +530,12 @@ macro_rules! impl_connection_api {
                     if options.max_pages > 0 && pages >= options.max_pages {
                         return Ok(());
                     }
+                    let empty = BTreeMap::new();
                     let page_sql = format!("{base} LIMIT {page_size} OFFSET {offset}");
-                    let text = self.inner.post_query_read(&page_sql, params).await?;
+                    let text = self
+                        .inner
+                        .post_query_read(&page_sql, params, &empty)
+                        .await?;
                     let rows = parse_tab_separated_rows(&text);
                     let drained = rows.len() < page_size;
                     if !rows.is_empty() {
@@ -617,7 +695,25 @@ pub fn build_query_url(
     params: &[(&str, &str)],
 ) -> ClickHouseResult<String> {
     validate_params(params)?;
-    Ok(build_url(config, params)?.to_string())
+    let empty = BTreeMap::new();
+    Ok(build_url(config, params, &empty)?.to_string())
+}
+
+/// 构造带白名单 HTTP 查询设置的请求 URL（纯函数，不含网络 IO）。
+///
+/// 在 [`build_query_url`] 基础上校验并附加白名单 HTTP 设置项到查询参数。
+///
+/// # Errors
+///
+/// 配置非法、参数名非法、设置键不在安全白名单内或值含控制字符时返回
+/// [`ClickHouseError::Config`] / [`ClickHouseError::Invalid`]。
+pub fn build_query_url_with_settings(
+    config: &ClickHouseConfig,
+    params: &[(&str, &str)],
+    settings: &BTreeMap<String, String>,
+) -> ClickHouseResult<String> {
+    validate_params(params)?;
+    Ok(build_url(config, params, settings)?.to_string())
 }
 
 mod inner;
@@ -625,7 +721,7 @@ mod transport;
 
 use transport::{
     build_url, encode_rows, join_lines, normalize_page_sql, split_by_bytes, sql_with_format,
-    validate_ident, validate_params,
+    validate_http_settings, validate_ident, validate_params,
 };
 
 // 仅测试段使用（`mtLS` 与 HTTP 错误映射的用例）。
@@ -658,14 +754,43 @@ mod tests {
         assert_eq!(options.max_rows_per_chunk, 1000);
         assert_eq!(options.max_bytes_per_chunk, 0);
         assert_eq!(options.batch_size, 0);
+        assert!(options.http_settings.is_empty());
 
         let tuned = BatchInsertOptions::default()
             .max_rows_per_chunk(2)
             .max_bytes_per_chunk(64)
-            .batch_size(10);
+            .batch_size(10)
+            .with_http_setting("async_insert", "1")
+            .with_http_setting("wait_for_async_insert", "1");
         assert_eq!(tuned.max_rows_per_chunk, 2);
         assert_eq!(tuned.max_bytes_per_chunk, 64);
         assert_eq!(tuned.batch_size, 10);
+        assert_eq!(
+            tuned.http_settings.get("async_insert").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            tuned
+                .http_settings
+                .get("wait_for_async_insert")
+                .map(String::as_str),
+            Some("1")
+        );
+
+        let query_opts = QueryOptions::default()
+            .with_http_setting("readonly", "1")
+            .with_http_setting("max_execution_time", "15");
+        assert_eq!(
+            query_opts.http_settings.get("readonly").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            query_opts
+                .http_settings
+                .get("max_execution_time")
+                .map(String::as_str),
+            Some("15")
+        );
     }
 
     #[test]
@@ -728,13 +853,73 @@ mod tests {
     #[test]
     fn ident_and_param_validation() {
         assert!(validate_ident("infra_draft_smoke").is_ok());
+        assert!(validate_ident("_private_table_1").is_ok());
         assert!(validate_ident("1bad").is_err());
         assert!(validate_ident("a;drop").is_err());
+        // 有意强制要求裸表名（禁止 db.table 形式；库名来自 ClickHouseConfig::database）。
+        assert!(validate_ident("db.table").is_err());
+        assert!(validate_ident("analytics.observations").is_err());
         assert!(validate_ident("").is_err());
         assert!(validate_ident(&"a".repeat(MAX_IDENT_LEN + 1)).is_err());
         assert!(validate_params(&[("id", "1")]).is_ok());
         assert!(validate_params(&[("1id", "1")]).is_err());
         assert!(validate_params(&[("", "1")]).is_err());
+    }
+
+    #[test]
+    fn http_settings_allowlist_and_control_char_validation() {
+        let config = local_config(4);
+        let allowed = BTreeMap::from([
+            (
+                "max_partitions_per_insert_block".to_owned(),
+                "256".to_owned(),
+            ),
+            ("wait_end_of_query".to_owned(), "1".to_owned()),
+            ("async_insert".to_owned(), "1".to_owned()),
+            ("wait_for_async_insert".to_owned(), "1".to_owned()),
+            ("max_execution_time".to_owned(), "30".to_owned()),
+            ("readonly".to_owned(), "1".to_owned()),
+        ]);
+        let url = build_query_url_with_settings(&config, &[("id", "7")], &allowed)
+            .expect("白名单 HTTP 设置必须通过");
+        assert!(url.contains("database=default"));
+        assert!(url.contains("param_id=7"));
+        assert!(url.contains("max_partitions_per_insert_block=256"));
+        assert!(url.contains("wait_end_of_query=1"));
+        assert!(url.contains("async_insert=1"));
+        assert!(url.contains("wait_for_async_insert=1"));
+        assert!(url.contains("max_execution_time=30"));
+        assert!(url.contains("readonly=1"));
+
+        for bad_key in [
+            "allow_experimental_analyzer",
+            "database",
+            "user",
+            "password",
+            "query",
+            "",
+            "readonly\n",
+        ] {
+            let mut settings = BTreeMap::new();
+            settings.insert(bad_key.to_owned(), "1".to_owned());
+            let err = build_query_url_with_settings(&config, &[], &settings)
+                .expect_err("非白名单设置键必须拒绝");
+            assert!(
+                matches!(err, ClickHouseError::Invalid(_)),
+                "key={bad_key:?}"
+            );
+        }
+
+        for bad_val in ["", "1\n", "1\r\n", "1\0", "1\t"] {
+            let mut settings = BTreeMap::new();
+            settings.insert("readonly".to_owned(), bad_val.to_owned());
+            let err = build_query_url_with_settings(&config, &[], &settings)
+                .expect_err("空值或含控制字符的设置值必须拒绝");
+            assert!(
+                matches!(err, ClickHouseError::Invalid(_)),
+                "val={bad_val:?}"
+            );
+        }
     }
 
     #[test]
@@ -937,6 +1122,52 @@ mod tests {
             )
             .await
             .expect_err("超过 batch_size 必须拒绝");
+        assert!(matches!(error, ClickHouseError::Invalid(_)));
+
+        // 拒绝 qualified table（db.table）及非法 settings（在网络请求之前短路）。
+        let error = client
+            .insert_json_each_row("db.valid_table", &[serde_json::json!({ "a": 1 })])
+            .await
+            .expect_err("db.table 必须拒绝");
+        assert!(matches!(error, ClickHouseError::Invalid(_)));
+
+        let error = client
+            .insert_batch(
+                "db.valid_table",
+                &[serde_json::json!({ "a": 1 })],
+                BatchInsertOptions::default(),
+            )
+            .await
+            .expect_err("db.table 必须拒绝");
+        assert!(matches!(error, ClickHouseError::Invalid(_)));
+
+        let error = client
+            .insert_batch(
+                "valid_table",
+                &[],
+                BatchInsertOptions::default().with_http_setting("bad_setting", "1"),
+            )
+            .await
+            .expect_err("非法 HTTP 设置必须拒绝");
+        assert!(matches!(error, ClickHouseError::Invalid(_)));
+
+        let error = client
+            .execute_with_options(
+                "SELECT 1",
+                &QueryOptions::default().with_http_setting("readonly", "1\n"),
+            )
+            .await
+            .expect_err("含控制字符设置值必须拒绝");
+        assert!(matches!(error, ClickHouseError::Invalid(_)));
+
+        let error = client
+            .query_with_options(
+                "SELECT 1",
+                &[],
+                &QueryOptions::default().with_http_setting("unknown_key", "1"),
+            )
+            .await
+            .expect_err("非白名单设置键必须拒绝");
         assert!(matches!(error, ClickHouseError::Invalid(_)));
 
         // 空 rows 在发出任何请求之前短路返回。
