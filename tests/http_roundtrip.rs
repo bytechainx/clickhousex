@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use clickhousex::{
     BatchInsertOptions, BatchReadOptions, ClickHouseClient, ClickHouseConfig, ClickHouseError,
-    ClickHousePool, ClickHousePoolStats, RetryConfig,
+    ClickHousePool, ClickHousePoolStats, QueryOptions, RetryConfig,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -497,4 +497,56 @@ async fn for_each_page_rejects_conflicting_sql_and_callback_error_aborts() {
         .await;
     assert!(matches!(result, Err(ClickHouseError::Invalid(_))));
     server.await.expect("mock 服务任务");
+}
+
+#[tokio::test]
+async fn http_settings_are_appended_as_query_parameters() {
+    let (port, server) = spawn_mock(vec![
+        MockResponse::ok_text(""),
+        MockResponse::ok_text(""),
+        MockResponse::ok_text("42\n"),
+    ])
+    .await;
+    let client = ClickHouseClient::new(config_for(port)).expect("构造客户端");
+
+    let insert_opts = BatchInsertOptions::default()
+        .with_http_setting("async_insert", "1")
+        .with_http_setting("max_partitions_per_insert_block", "200");
+    client
+        .insert_batch("demo", &rows(1), insert_opts)
+        .await
+        .expect("带白名单设置的 insert_batch 必须成功");
+
+    let exec_opts = QueryOptions::default().with_http_setting("wait_end_of_query", "1");
+    client
+        .execute_with_options("OPTIMIZE TABLE demo", &exec_opts)
+        .await
+        .expect("execute_with_options 必须成功");
+
+    let query_opts = QueryOptions::default()
+        .with_http_setting("readonly", "1")
+        .with_http_setting("max_execution_time", "5");
+    let got = client
+        .query_with_options("SELECT {id:UInt64}", &[("id", "42")], &query_opts)
+        .await
+        .expect("query_with_options 必须成功");
+    assert_eq!(got, vec![vec!["42".to_owned()]]);
+
+    let requests = server.await.expect("mock 服务任务");
+    assert_eq!(requests.len(), 3);
+    let insert_line = requests[0].lines().next().unwrap_or_default();
+    assert!(insert_line.contains("database=analytics"), "{insert_line}");
+    assert!(insert_line.contains("async_insert=1"), "{insert_line}");
+    assert!(
+        insert_line.contains("max_partitions_per_insert_block=200"),
+        "{insert_line}"
+    );
+
+    let exec_line = requests[1].lines().next().unwrap_or_default();
+    assert!(exec_line.contains("wait_end_of_query=1"), "{exec_line}");
+
+    let query_line = requests[2].lines().next().unwrap_or_default();
+    assert!(query_line.contains("param_id=42"), "{query_line}");
+    assert!(query_line.contains("readonly=1"), "{query_line}");
+    assert!(query_line.contains("max_execution_time=5"), "{query_line}");
 }

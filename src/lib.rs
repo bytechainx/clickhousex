@@ -94,9 +94,9 @@ mod error;
 mod retry;
 
 pub use client::{
-    build_query_url, chunk_ranges, parse_json_each_row, parse_tab_separated_rows,
-    BatchInsertOptions, BatchReadOptions, ClickHouseClient, ClickHouseHealth, ClickHousePool,
-    ClickHousePoolStats, OutputFormat,
+    build_query_url, build_query_url_with_settings, chunk_ranges, parse_json_each_row,
+    parse_tab_separated_rows, BatchInsertOptions, BatchReadOptions, ClickHouseClient,
+    ClickHouseHealth, ClickHousePool, ClickHousePoolStats, OutputFormat, QueryOptions,
 };
 pub use config::{
     ClickHouseConfig, ClickHouseConfigBuilder, DEFAULT_DATABASE, DEFAULT_HTTP_PORT, DEFAULT_USER,
