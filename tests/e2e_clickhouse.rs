@@ -28,14 +28,14 @@ use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use clickhousex::{
-    build_query_url, chunk_ranges, parse_json_each_row, parse_tab_separated_rows,
-    BatchInsertOptions, BatchReadOptions, ClickHouseClient, ClickHouseConfig,
-    ClickHouseConfigBuilder, ClickHouseError, ClickHousePool, ClickHousePoolStats,
-    ClickHouseResult, OutputFormat, RetryConfig, DEFAULT_DATABASE, DEFAULT_HTTP_PORT, DEFAULT_USER,
-    ENV_ACQUIRE_TIMEOUT_MS, ENV_AUTH_IN_URL, ENV_CONNECT_TIMEOUT_MS, ENV_DATABASE, ENV_HOST,
-    ENV_HTTP_PORT, ENV_MAX_IDLE_PER_HOST, ENV_MAX_IN_FLIGHT, ENV_PASSWORD, ENV_PLAIN_HTTP_HOSTS,
-    ENV_PORT, ENV_PREFIX, ENV_TIMEOUT_MS, ENV_TLS, ENV_TLS_CA_FILE, ENV_TLS_CLIENT_CERT_FILE,
-    ENV_TLS_CLIENT_KEY_FILE, ENV_USER,
+    build_query_url, build_query_url_with_settings, chunk_ranges, parse_json_each_row,
+    parse_tab_separated_rows, BatchInsertOptions, BatchReadOptions, ClickHouseClient,
+    ClickHouseConfig, ClickHouseConfigBuilder, ClickHouseError, ClickHousePool,
+    ClickHousePoolStats, ClickHouseResult, OutputFormat, QueryOptions, RetryConfig,
+    DEFAULT_DATABASE, DEFAULT_HTTP_PORT, DEFAULT_USER, ENV_ACQUIRE_TIMEOUT_MS, ENV_AUTH_IN_URL,
+    ENV_CONNECT_TIMEOUT_MS, ENV_DATABASE, ENV_HOST, ENV_HTTP_PORT, ENV_MAX_IDLE_PER_HOST,
+    ENV_MAX_IN_FLIGHT, ENV_PASSWORD, ENV_PLAIN_HTTP_HOSTS, ENV_PORT, ENV_PREFIX, ENV_TIMEOUT_MS,
+    ENV_TLS, ENV_TLS_CA_FILE, ENV_TLS_CLIENT_CERT_FILE, ENV_TLS_CLIENT_KEY_FILE, ENV_USER,
 };
 use serde_json::json;
 
@@ -59,11 +59,16 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "ClickHouseError::is_retryable"),
     ("type", "BatchInsertOptions"),
     ("field", "BatchInsertOptions::batch_size"),
+    ("field", "BatchInsertOptions::http_settings"),
     ("field", "BatchInsertOptions::max_bytes_per_chunk"),
     ("field", "BatchInsertOptions::max_rows_per_chunk"),
     ("fn", "BatchInsertOptions::batch_size"),
     ("fn", "BatchInsertOptions::max_bytes_per_chunk"),
     ("fn", "BatchInsertOptions::max_rows_per_chunk"),
+    ("fn", "BatchInsertOptions::with_http_setting"),
+    ("type", "QueryOptions"),
+    ("field", "QueryOptions::http_settings"),
+    ("fn", "QueryOptions::with_http_setting"),
     ("type", "BatchReadOptions"),
     ("field", "BatchReadOptions::max_pages"),
     ("field", "BatchReadOptions::page_size"),
@@ -73,6 +78,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "ClickHouseClient::close"),
     ("fn", "ClickHouseClient::config"),
     ("fn", "ClickHouseClient::execute"),
+    ("fn", "ClickHouseClient::execute_with_options"),
     ("fn", "ClickHouseClient::for_each_page"),
     ("fn", "ClickHouseClient::for_each_page_with_params"),
     ("fn", "ClickHouseClient::health_check"),
@@ -86,6 +92,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "ClickHouseClient::query_text"),
     ("fn", "ClickHouseClient::query_with_format"),
     ("fn", "ClickHouseClient::query_with_format_and_params"),
+    ("fn", "ClickHouseClient::query_with_options"),
     ("fn", "ClickHouseClient::query_with_params"),
     ("fn", "ClickHouseClient::stats"),
     ("fn", "ClickHouseClient::new"),
@@ -140,6 +147,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "ClickHousePool::close"),
     ("fn", "ClickHousePool::config"),
     ("fn", "ClickHousePool::execute"),
+    ("fn", "ClickHousePool::execute_with_options"),
     ("fn", "ClickHousePool::for_each_page"),
     ("fn", "ClickHousePool::for_each_page_with_params"),
     ("fn", "ClickHousePool::health_check"),
@@ -153,6 +161,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "ClickHousePool::query_text"),
     ("fn", "ClickHousePool::query_with_format"),
     ("fn", "ClickHousePool::query_with_format_and_params"),
+    ("fn", "ClickHousePool::query_with_options"),
     ("fn", "ClickHousePool::query_with_params"),
     ("fn", "ClickHousePool::stats"),
     ("fn", "ClickHousePool::connect"),
@@ -202,6 +211,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("const", "ENV_TLS_CLIENT_KEY_FILE"),
     ("const", "ENV_USER"),
     ("fn", "build_query_url"),
+    ("fn", "build_query_url_with_settings"),
     ("fn", "chunk_ranges"),
     ("fn", "parse_json_each_row"),
     ("fn", "parse_tab_separated_rows"),
@@ -339,21 +349,24 @@ fn phase_constants() {
 
 /// 阶段 2：值类型（含穷尽解构读字段、枚举变体逐个构造）。
 fn phase_value_types() {
-    // BatchInsertOptions：类型 + 3 字段 + 3 个构建方法。
+    // BatchInsertOptions：类型 + 4 字段 + 4 个构建方法。
     let options = BatchInsertOptions::default()
         .max_rows_per_chunk(7)
         .max_bytes_per_chunk(4096)
-        .batch_size(100);
+        .batch_size(100)
+        .with_http_setting("async_insert", "0");
     hit("type", "BatchInsertOptions");
     hit("fn", "BatchInsertOptions::max_rows_per_chunk");
     hit("fn", "BatchInsertOptions::max_bytes_per_chunk");
     hit("fn", "BatchInsertOptions::batch_size");
+    hit("fn", "BatchInsertOptions::with_http_setting");
 
     // 穷尽解构（不写 `..`）：新增公开字段会在此处编译失败，强制补齐覆盖。
     let BatchInsertOptions {
         max_rows_per_chunk,
         max_bytes_per_chunk,
         batch_size,
+        http_settings,
     } = options;
     hit("field", "BatchInsertOptions::max_rows_per_chunk");
     assert_eq!(max_rows_per_chunk, 7);
@@ -361,6 +374,23 @@ fn phase_value_types() {
     assert_eq!(max_bytes_per_chunk, 4096);
     hit("field", "BatchInsertOptions::batch_size");
     assert_eq!(batch_size, 100);
+    hit("field", "BatchInsertOptions::http_settings");
+    assert_eq!(
+        http_settings.get("async_insert").map(String::as_str),
+        Some("0")
+    );
+
+    let query_options = QueryOptions::default().with_http_setting("readonly", "1");
+    hit("type", "QueryOptions");
+    hit("fn", "QueryOptions::with_http_setting");
+    let QueryOptions {
+        http_settings: query_http_settings,
+    } = query_options;
+    hit("field", "QueryOptions::http_settings");
+    assert_eq!(
+        query_http_settings.get("readonly").map(String::as_str),
+        Some("1")
+    );
 
     // BatchReadOptions：类型 + 2 字段 + 2 个构建方法。
     let read_options = BatchReadOptions::default().page_size(50).max_pages(4);
@@ -546,6 +576,13 @@ fn phase_value_types() {
         parse_json_each_row("{\"a\":1}\n{\"b\":2}\n").expect("JSONEachRow 解析必须成功");
     assert_eq!(parsed_json.len(), 2);
     assert_eq!(parsed_json[0]["a"], serde_json::json!(1));
+
+    let url_cfg = ClickHouseConfig::default();
+    let settings = std::collections::BTreeMap::from([("readonly".to_owned(), "1".to_owned())]);
+    hit("fn", "build_query_url_with_settings");
+    let settings_url =
+        build_query_url_with_settings(&url_cfg, &[], &settings).expect("settings URL 必须成功");
+    assert!(settings_url.contains("readonly=1"));
 }
 
 /// 阶段 3：配置面（`from_env` 读真实注入的 `FOUNDATIONX_CLICKHOUSEX_*`）。
@@ -789,6 +826,14 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
     .expect("建表必须成功");
     hit("fn", "ClickHousePool::execute");
 
+    pool.execute_with_options(
+        "SELECT 1",
+        &QueryOptions::default().with_http_setting("readonly", "1"),
+    )
+    .await
+    .expect("execute_with_options（池）必须成功");
+    hit("fn", "ClickHousePool::execute_with_options");
+
     let rows = vec![
         json!({ "id": 1, "name": "alpha" }),
         json!({ "id": 2, "name": "beta" }),
@@ -833,6 +878,17 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
         parameterized,
         vec![vec!["beta".to_owned()], vec!["beta".to_owned()]]
     );
+
+    hit("fn", "ClickHousePool::query_with_options");
+    let queried_opts = pool
+        .query_with_options(
+            &format!("SELECT name FROM {table} WHERE id = {{target:UInt64}}"),
+            &[("target", "2")],
+            &QueryOptions::default().with_http_setting("readonly", "1"),
+        )
+        .await
+        .expect("query_with_options（池）必须成功");
+    assert_eq!(queried_opts, parameterized);
 
     // —— 批量读：格式化查询 + JSONEachRow + 分页 —=
     hit("fn", "ClickHousePool::query_with_format");
@@ -956,6 +1012,14 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
         ))
         .await
         .expect("client execute 必须成功");
+    hit("fn", "ClickHouseClient::execute_with_options");
+    client
+        .execute_with_options(
+            "SELECT 1",
+            &QueryOptions::default().with_http_setting("readonly", "1"),
+        )
+        .await
+        .expect("client execute_with_options 必须成功");
     hit("fn", "ClickHouseClient::insert_json_each_row");
     client
         .insert_json_each_row(&format!("{table}_c"), &[json!({ "id": 9 })])
@@ -996,6 +1060,18 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
             )
             .await
             .expect("client query_with_params 必须成功"),
+        vec![vec!["10".to_owned()]]
+    );
+    hit("fn", "ClickHouseClient::query_with_options");
+    assert_eq!(
+        client
+            .query_with_options(
+                &format!("SELECT id FROM {table}_c WHERE id = {{target:UInt64}}"),
+                &[("target", "10")],
+                &QueryOptions::default().with_http_setting("readonly", "1"),
+            )
+            .await
+            .expect("client query_with_options 必须成功"),
         vec![vec!["10".to_owned()]]
     );
 

@@ -4,6 +4,8 @@
 //! HTTP 客户端构造，以及传输 / HTTP 错误到 [`ClickHouseError`] 的映射。
 //! 这些项均为 crate 内部使用，不构成公共 API。
 
+use std::collections::BTreeMap;
+
 use reqwest::StatusCode;
 use serde_json::Value;
 
@@ -12,11 +14,40 @@ use crate::error::{ClickHouseError, ClickHouseResult};
 
 use super::{OutputFormat, ERROR_RESPONSE_CAPTURE_LIMIT, MAX_IDENT_LEN};
 
+/// ClickHouse HTTP 查询参数白名单（仅允许安全的写入与执行控制设置）。
+const ALLOWED_HTTP_SETTINGS: &[&str] = &[
+    "max_partitions_per_insert_block",
+    "wait_end_of_query",
+    "async_insert",
+    "wait_for_async_insert",
+    "max_execution_time",
+    "readonly",
+];
+
+/// 校验 ClickHouse HTTP 查询参数设置：键必须在安全白名单内，值非空且不含控制字符。
+pub(super) fn validate_http_settings(settings: &BTreeMap<String, String>) -> ClickHouseResult<()> {
+    for (key, value) in settings {
+        if !ALLOWED_HTTP_SETTINGS.contains(&key.as_str()) {
+            return Err(ClickHouseError::Invalid(format!(
+                "不支持的 ClickHouse HTTP 设置项: {key}"
+            )));
+        }
+        if value.is_empty() || value.chars().any(char::is_control) {
+            return Err(ClickHouseError::Invalid(format!(
+                "ClickHouse HTTP 设置项 `{key}` 的值不能为空或包含控制字符"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// 内部 URL 构造。
 pub(super) fn build_url(
     config: &ClickHouseConfig,
     params: &[(&str, &str)],
+    settings: &BTreeMap<String, String>,
 ) -> ClickHouseResult<url::Url> {
+    validate_http_settings(settings)?;
     let mut url = url::Url::parse(&config.base_url()).map_err(|_| {
         ClickHouseError::Config(format!("host/port 无法构成合法 URL: {}", config.base_url()))
     })?;
@@ -30,6 +61,9 @@ pub(super) fn build_url(
         for (name, value) in params {
             query.append_pair(&format!("param_{name}"), value);
         }
+        for (key, value) in settings {
+            query.append_pair(key, value);
+        }
     }
     Ok(url)
 }
@@ -39,7 +73,10 @@ pub(super) fn needs_basic_auth(config: &ClickHouseConfig) -> bool {
     config.user != crate::config::DEFAULT_USER || !config.password.is_empty()
 }
 
-/// 校验 SQL 标识符（表名等），避免拼接出非法或注入型语句。
+/// 校验 SQL 标识符（裸表名等），避免拼接出非法或注入型语句。
+///
+/// 本校验**有意强制要求裸表名**（禁止 `.` 分隔符，例如 `db.table`）：
+/// 目标数据库统一由 [`ClickHouseConfig::database`] 经 HTTP `database` 查询参数指定。
 pub(super) fn validate_ident(name: &str) -> ClickHouseResult<()> {
     if name.is_empty() || name.len() > MAX_IDENT_LEN {
         return Err(ClickHouseError::Invalid("标识符长度非法".to_owned()));
