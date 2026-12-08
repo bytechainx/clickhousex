@@ -22,9 +22,11 @@ const ALLOWED_HTTP_SETTINGS: &[&str] = &[
     "wait_for_async_insert",
     "max_execution_time",
     "readonly",
+    "output_format_json_quote_decimals",
+    "decimal_check_overflow",
 ];
 
-/// 校验 ClickHouse HTTP 查询参数设置：键必须在安全白名单内，值非空且不含控制字符。
+/// 校验 ClickHouse HTTP 查询参数设置：键必须在安全白名单内，值非空、不含控制字符且满足键级值约束。
 pub(super) fn validate_http_settings(settings: &BTreeMap<String, String>) -> ClickHouseResult<()> {
     for (key, value) in settings {
         if !ALLOWED_HTTP_SETTINGS.contains(&key.as_str()) {
@@ -36,6 +38,22 @@ pub(super) fn validate_http_settings(settings: &BTreeMap<String, String>) -> Cli
             return Err(ClickHouseError::Invalid(format!(
                 "ClickHouse HTTP 设置项 `{key}` 的值不能为空或包含控制字符"
             )));
+        }
+        match key.as_str() {
+            "decimal_check_overflow" => {
+                if !matches!(value.as_str(), "1" | "true") {
+                    return Err(ClickHouseError::Invalid(
+                        "ClickHouse HTTP 设置项 `decimal_check_overflow` 仅允许 \"1\" 或 \"true\"（禁止关闭溢出保护）".to_owned(),
+                    ));
+                }
+            }
+            "output_format_json_quote_decimals" if !matches!(value.as_str(), "1" | "0") => {
+                return Err(ClickHouseError::Invalid(
+                    "ClickHouse HTTP 设置项 `output_format_json_quote_decimals` 仅允许 \"1\" 或 \"0\"".to_owned(),
+                ));
+            }
+            "output_format_json_quote_decimals" => {}
+            _ => {}
         }
     }
     Ok(())

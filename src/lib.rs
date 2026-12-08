@@ -69,6 +69,7 @@
 //! | [`OutputFormat`] | 查询输出格式（`TabSeparated` / `JsonEachRow` / `JsonCompact` / `JsonCompactEachRowWithNames` / `Csv` / `CsvWithNames`） |
 //! | [`ClickHouseError`] / [`ClickHouseResult`] | 错误类型与 `Result` 别名 |
 //! | [`parse_tab_separated_rows`] / [`parse_json_each_row`] / [`chunk_ranges`] / [`build_query_url`] | 纯函数工具 |
+//! | [`wire`] | 协议线格式载体（`RawNumericText`、`validate_date32_bounds`、`parse_tab_separated_cells`） |
 //!
 //! # 配置
 //!
@@ -92,6 +93,7 @@ mod client;
 mod config;
 mod error;
 mod retry;
+pub mod wire;
 
 pub use client::{
     build_query_url, build_query_url_with_settings, chunk_ranges, parse_json_each_row,

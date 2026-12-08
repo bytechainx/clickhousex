@@ -879,6 +879,11 @@ mod tests {
             ("wait_for_async_insert".to_owned(), "1".to_owned()),
             ("max_execution_time".to_owned(), "30".to_owned()),
             ("readonly".to_owned(), "1".to_owned()),
+            (
+                "output_format_json_quote_decimals".to_owned(),
+                "1".to_owned(),
+            ),
+            ("decimal_check_overflow".to_owned(), "1".to_owned()),
         ]);
         let url = build_query_url_with_settings(&config, &[("id", "7")], &allowed)
             .expect("白名单 HTTP 设置必须通过");
@@ -890,6 +895,8 @@ mod tests {
         assert!(url.contains("wait_for_async_insert=1"));
         assert!(url.contains("max_execution_time=30"));
         assert!(url.contains("readonly=1"));
+        assert!(url.contains("output_format_json_quote_decimals=1"));
+        assert!(url.contains("decimal_check_overflow=1"));
 
         for bad_key in [
             "allow_experimental_analyzer",
@@ -920,6 +927,69 @@ mod tests {
                 "val={bad_val:?}"
             );
         }
+    }
+
+    #[test]
+    fn http_settings_enforces_decimal_overflow_and_quote_decimals_values() {
+        let config = local_config(4);
+
+        // decimal_check_overflow 仅允许 "1" 或 "true"
+        for ok_val in ["1", "true"] {
+            let settings =
+                BTreeMap::from([("decimal_check_overflow".to_owned(), ok_val.to_owned())]);
+            let url = build_query_url_with_settings(&config, &[], &settings)
+                .expect("合法 decimal_check_overflow 必须通过");
+            assert!(url.contains(&format!("decimal_check_overflow={ok_val}")));
+        }
+        for bad_val in ["0", "false", "FALSE", "TRUE", "yes", "2", " 1"] {
+            let settings =
+                BTreeMap::from([("decimal_check_overflow".to_owned(), bad_val.to_owned())]);
+            let err = build_query_url_with_settings(&config, &[], &settings)
+                .expect_err("禁止关闭或误配 decimal_check_overflow");
+            assert!(
+                matches!(err, ClickHouseError::Invalid(_)),
+                "decimal_check_overflow={bad_val:?}: {err:?}"
+            );
+        }
+
+        // output_format_json_quote_decimals 仅允许 "1" 或 "0"
+        for ok_val in ["1", "0"] {
+            let settings = BTreeMap::from([(
+                "output_format_json_quote_decimals".to_owned(),
+                ok_val.to_owned(),
+            )]);
+            let url = build_query_url_with_settings(&config, &[], &settings)
+                .expect("合法 output_format_json_quote_decimals 必须通过");
+            assert!(url.contains(&format!("output_format_json_quote_decimals={ok_val}")));
+        }
+        for bad_val in ["true", "false", "2", "yes", " 1"] {
+            let settings = BTreeMap::from([(
+                "output_format_json_quote_decimals".to_owned(),
+                bad_val.to_owned(),
+            )]);
+            let err = build_query_url_with_settings(&config, &[], &settings)
+                .expect_err("非法 output_format_json_quote_decimals 必须拒绝");
+            assert!(
+                matches!(err, ClickHouseError::Invalid(_)),
+                "output_format_json_quote_decimals={bad_val:?}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_json_each_row_preserves_high_precision_numbers_without_f64_degradation() {
+        let exact_price = "12345678901234567890123456789.123456789012345678";
+        let exact_u128 = "340282366920938463463374607431768211455";
+        let line = format!(r#"{{"price":{exact_price},"qty":{exact_u128}}}"#);
+        let rows = parse_json_each_row(&line).expect("arbitrary_precision JSON 解析必须成功");
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0]["price"].is_number());
+        assert_eq!(rows[0]["price"].to_string(), exact_price);
+        assert_eq!(rows[0]["qty"].to_string(), exact_u128);
+
+        let raw = crate::wire::RawNumericText::parse(&rows[0]["price"].to_string())
+            .expect("高精度 JSON 数值应可无损进入 RawNumericText");
+        assert_eq!(raw.as_str(), exact_price);
     }
 
     #[test]
