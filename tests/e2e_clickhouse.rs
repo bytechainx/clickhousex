@@ -590,21 +590,68 @@ fn phase_value_types() {
 /// 返回可直连环境的配置；其余构造路径（TOML / 构建器）只做配置层断言，不用于连服务。
 fn phase_config_plane() -> ClickHouseConfig {
     // —— from_env：真实环境变量 ——
+    let expected_host = std::env::var(ENV_HOST)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "127.0.0.1".to_owned());
+    let expected_port = std::env::var(ENV_HTTP_PORT)
+        .ok()
+        .or_else(|| std::env::var(ENV_PORT).ok())
+        .map(|value| {
+            value
+                .trim()
+                .parse::<u16>()
+                .expect("ENV_HTTP_PORT / ENV_PORT 必须为合法 u16")
+        })
+        .unwrap_or(DEFAULT_HTTP_PORT);
+    let expected_user = std::env::var(ENV_USER)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_USER.to_owned());
+    let expected_database = std::env::var(ENV_DATABASE)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_DATABASE.to_owned());
+    let parse_env_bool = |key: &str| -> bool {
+        std::env::var(key)
+            .ok()
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| !value.is_empty())
+            .is_some_and(|value| matches!(value.as_str(), "1" | "true" | "yes" | "on"))
+    };
+    let expected_tls = parse_env_bool(ENV_TLS);
+    let expected_auth_in_url = parse_env_bool(ENV_AUTH_IN_URL);
+    let parse_env_path = |key: &str| -> Option<std::path::PathBuf> {
+        std::env::var(key)
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from)
+    };
+    let expected_tls_ca_file = parse_env_path(ENV_TLS_CA_FILE);
+    let expected_tls_client_cert_file = parse_env_path(ENV_TLS_CLIENT_CERT_FILE);
+    let expected_tls_client_key_file = parse_env_path(ENV_TLS_CLIENT_KEY_FILE);
+    let expected_scheme = if expected_tls { "https" } else { "http" };
+    let expected_base_url = format!("{expected_scheme}://{expected_host}:{expected_port}");
+
     let env_config = ClickHouseConfig::from_env()
         .expect("必须能读取 FOUNDATIONX_CLICKHOUSEX_*：请先 source clickhousex.env");
     hit("fn", "ClickHouseConfig::from_env");
     hit("type", "ClickHouseConfig");
-    assert_eq!(env_config.host, "127.0.0.1", "env 主机必须被读到");
-    assert_eq!(env_config.http_port, 8123, "env 端口必须被读到");
-    assert_eq!(env_config.user, "default");
-    assert_eq!(env_config.database, "default");
-    assert!(!env_config.tls, "dev 环境为明文 HTTP");
+    assert_eq!(env_config.host, expected_host, "env 主机必须被读到");
+    assert_eq!(env_config.http_port, expected_port, "env 端口必须被读到");
+    assert_eq!(env_config.user, expected_user);
+    assert_eq!(env_config.database, expected_database);
+    assert_eq!(
+        env_config.tls, expected_tls,
+        "env TLS 开关必须与环境变量一致"
+    );
     assert!(!env_config.password.is_empty(), "env 密码必须被读到");
 
     hit("fn", "ClickHouseConfig::validate");
     env_config.validate().expect("env 配置必须合法");
     hit("fn", "ClickHouseConfig::base_url");
-    assert_eq!(env_config.base_url(), "http://127.0.0.1:8123");
+    assert_eq!(env_config.base_url(), expected_base_url);
 
     // 16 个公开字段穷尽解构（新增字段会编译失败）。
     let ClickHouseConfig {
@@ -626,15 +673,15 @@ fn phase_config_plane() -> ClickHouseConfig {
         retry,
     } = env_config.clone();
     hit("field", "ClickHouseConfig::host");
-    assert_eq!(host, "127.0.0.1");
+    assert_eq!(host, expected_host);
     hit("field", "ClickHouseConfig::http_port");
-    assert_eq!(http_port, 8123);
+    assert_eq!(http_port, expected_port);
     hit("field", "ClickHouseConfig::user");
-    assert_eq!(user, "default");
+    assert_eq!(user, expected_user);
     hit("field", "ClickHouseConfig::password");
     assert!(!password.is_empty());
     hit("field", "ClickHouseConfig::database");
-    assert_eq!(database, "default");
+    assert_eq!(database, expected_database);
     hit("field", "ClickHouseConfig::timeout");
     assert!(!timeout.is_zero());
     hit("field", "ClickHouseConfig::connect_timeout");
@@ -646,15 +693,18 @@ fn phase_config_plane() -> ClickHouseConfig {
     hit("field", "ClickHouseConfig::acquire_timeout");
     assert!(!acquire_timeout.is_zero());
     hit("field", "ClickHouseConfig::auth_in_url");
-    assert!(!auth_in_url, "dev env 未开启 URL 传递凭据");
+    assert_eq!(
+        auth_in_url, expected_auth_in_url,
+        "auth_in_url 必须与环境变量一致"
+    );
     hit("field", "ClickHouseConfig::tls");
-    assert!(!tls);
+    assert_eq!(tls, expected_tls);
     hit("field", "ClickHouseConfig::tls_ca_file");
-    assert!(tls_ca_file.is_none());
+    assert_eq!(tls_ca_file, expected_tls_ca_file);
     hit("field", "ClickHouseConfig::tls_client_cert_file");
-    assert!(tls_client_cert_file.is_none());
+    assert_eq!(tls_client_cert_file, expected_tls_client_cert_file);
     hit("field", "ClickHouseConfig::tls_client_key_file");
-    assert!(tls_client_key_file.is_none());
+    assert_eq!(tls_client_key_file, expected_tls_client_key_file);
     hit("field", "ClickHouseConfig::retry");
     assert!(retry.enabled);
 
@@ -753,16 +803,28 @@ timeout_ms = 2500
     assert_eq!(built.timeout, Duration::from_secs(7));
     assert!(built.tls);
     assert_eq!(built.tls_ca_file.as_deref(), Some(ca.as_path()));
-    // 构建器 fail-closed：非法输入必须在 build() 处被拒绝。
+    // 构建器 fail-closed：非法输入与未放行的远程明文必须在 build() 处被拒绝。
     assert!(ClickHouseConfigBuilder::new().host("").build().is_err());
+    assert!(
+        ClickHouseConfigBuilder::new()
+            .host("remote-tls-required.invalid")
+            .tls(false)
+            .build()
+            .is_err(),
+        "未放行的远程非 loopback 主机禁止明文 HTTP"
+    );
     // 密码不得出现在 Debug 输出中。
     assert!(!format!("{built:?}").contains("e2e-secret"));
 
     // build_query_url（纯函数，不联网）。
     hit("fn", "build_query_url");
-    let url = build_query_url(&env_config, &[("database", "default")]).expect("URL 构造必须成功");
-    assert!(url.starts_with("http://127.0.0.1:8123"), "实际 {url}");
-    assert!(url.contains("database=default"), "实际 {url}");
+    let url = build_query_url(&env_config, &[("database", expected_database.as_str())])
+        .expect("URL 构造必须成功");
+    assert!(url.starts_with(&expected_base_url), "实际 {url}");
+    assert!(
+        url.contains(&format!("database={expected_database}")),
+        "实际 {url}"
+    );
     assert!(
         build_query_url(&env_config, &[("bad name", "x")]).is_err(),
         "非法参数名必须被拒绝"
