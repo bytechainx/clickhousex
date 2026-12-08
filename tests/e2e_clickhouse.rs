@@ -2,7 +2,9 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    clippy::missing_assert_message,
+    reason = "E2E 集成测试及辅助函数允许使用 unwrap/expect/panic/unreachable 及无附言断言"
 )]
 //! E2E（clickhousex）：在**真实** ClickHouse（HTTP 8123）上端到端执行**全部**公开接口。
 //!
@@ -230,7 +232,7 @@ mod cover {
     }
 
     /// 登记一次真实执行。清单外的 `(类别, id)` 立即 panic，防止调用点与清单漂移。
-    pub fn hit(kind: &'static str, id: &'static str) {
+    pub(super) fn hit(kind: &'static str, id: &'static str) {
         assert!(
             super::E2E_MANIFEST
                 .iter()
@@ -240,7 +242,7 @@ mod cover {
         log().lock().expect("覆盖登记表锁中毒").insert((kind, id));
     }
 
-    pub fn executed() -> BTreeSet<(&'static str, &'static str)> {
+    pub(super) fn executed() -> BTreeSet<(&'static str, &'static str)> {
         log().lock().expect("覆盖登记表锁中毒").clone()
     }
 }
@@ -251,8 +253,6 @@ fn hit(kind: &'static str, id: &'static str) {
 }
 
 /// 清单自身良构：类别取值域合法、`(类别, id)` 不重复。
-// E2E_MANIFEST 长度编译期已知；此断言用于固化「清单非空」这一覆盖契约、防止后续误改清空，故有意保留。
-#[allow(clippy::const_is_empty)]
 fn assert_manifest_wellformed() {
     let mut seen: BTreeSet<(&str, &str)> = BTreeSet::new();
     for (kind, id) in E2E_MANIFEST {
@@ -262,7 +262,7 @@ fn assert_manifest_wellformed() {
         );
         assert!(seen.insert((kind, id)), "清单重复条目：{kind} {id}");
     }
-    assert!(!E2E_MANIFEST.is_empty(), "清单不得为空");
+    assert!(!seen.is_empty(), "清单不得为空");
 }
 
 /// 收尾断言：声明集合与执行集合必须**双向相等**。
@@ -283,11 +283,17 @@ fn assert_coverage_complete() {
         "以下 {} 条执行未登记在清单：{ghost:?}",
         ghost.len()
     );
-    eprintln!(
-        "E2E 覆盖：{}/{} 条公开条目全部执行（clickhousex）",
-        executed.len(),
-        declared.len()
-    );
+    #[expect(
+        clippy::print_stderr,
+        reason = "E2E 覆盖验收完成时向 stderr 输出汇总计数"
+    )]
+    {
+        eprintln!(
+            "E2E 覆盖：{}/{} 条公开条目全部执行（clickhousex）",
+            executed.len(),
+            declared.len()
+        );
+    }
 }
 
 /// 进程内唯一的资源名：`<前缀>_<pid>_<纳秒>`。
@@ -437,7 +443,7 @@ fn phase_value_types() {
     retry.validate().expect("合法 RetryConfig 必须通过校验");
     hit("fn", "RetryConfig::validate");
     hit("fn", "RetryConfig::delay_for");
-    let initial_ms = retry.initial_delay.as_millis() as u64;
+    let initial_ms = u64::try_from(retry.initial_delay.as_millis()).unwrap_or(u64::MAX);
     let first_delay = retry.delay_for(0);
     assert!(
         first_delay >= Duration::from_millis(initial_ms * 3 / 4)
@@ -445,8 +451,9 @@ fn phase_value_types() {
         "首次退避应落在 initial_delay ±25% 抖动内，实际 {first_delay:?}"
     );
     // 指数增长且受 max_delay 约束（含 ±25% 抖动的上界放宽）。
+    let max_ms = u64::try_from(retry.max_delay.as_millis()).unwrap_or(u64::MAX);
     assert!(
-        retry.delay_for(2) <= Duration::from_millis(retry.max_delay.as_millis() as u64 * 5 / 4 + 1),
+        retry.delay_for(2) <= Duration::from_millis(max_ms * 5 / 4 + 1),
         "退避不得突破 max_delay 的抖动上界"
     );
     assert!(
@@ -543,16 +550,13 @@ fn phase_value_types() {
             "{id} 的可重试分类不符合契约"
         );
         // 错误消息不得回显参数内容以外的敏感信息；此处只确认 Display 可用且非空。
-        assert!(!error.to_string().is_empty());
+        assert_ne!(error.to_string(), "");
     }
 
     // ClickHouseResult 别名（错误路径 + 成功路径各一次）。
-    fn as_result(value: u8) -> ClickHouseResult<u8> {
-        Ok(value)
-    }
-    let ok = as_result(7);
+    let ok: ClickHouseResult<u8> = Ok(7);
     hit("type", "ClickHouseResult");
-    assert_eq!(ok.expect("Ok 分支"), 7);
+    assert!(matches!(ok, Ok(7)));
     let err: ClickHouseResult<u8> = Err(ClickHouseError::Config("e2e".into()));
     assert!(err.is_err());
 
@@ -597,13 +601,12 @@ fn phase_config_plane() -> ClickHouseConfig {
     let expected_port = std::env::var(ENV_HTTP_PORT)
         .ok()
         .or_else(|| std::env::var(ENV_PORT).ok())
-        .map(|value| {
+        .map_or(DEFAULT_HTTP_PORT, |value| {
             value
                 .trim()
                 .parse::<u16>()
                 .expect("ENV_HTTP_PORT / ENV_PORT 必须为合法 u16")
-        })
-        .unwrap_or(DEFAULT_HTTP_PORT);
+        });
     let expected_user = std::env::var(ENV_USER)
         .ok()
         .filter(|value| !value.is_empty())
@@ -679,7 +682,7 @@ fn phase_config_plane() -> ClickHouseConfig {
     hit("field", "ClickHouseConfig::user");
     assert_eq!(user, expected_user);
     hit("field", "ClickHouseConfig::password");
-    assert!(!password.is_empty());
+    assert_ne!(password, "");
     hit("field", "ClickHouseConfig::database");
     assert_eq!(database, expected_database);
     hit("field", "ClickHouseConfig::timeout");
@@ -869,7 +872,7 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
     assert!(health.healthy, "health_check 应健康：{health:?}");
     hit("field", "ClickHouseHealth::healthy");
     hit("field", "ClickHouseHealth::latency_ms");
-    assert!(health.latency_ms < Duration::from_secs(10).as_millis() as u64);
+    assert!(u128::from(health.latency_ms) < Duration::from_secs(10).as_millis());
     hit("field", "ClickHouseHealth::version");
     assert!(
         health
@@ -998,12 +1001,12 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
 
     hit("fn", "ClickHousePool::for_each_page");
     let paged_total = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let paged_cb = paged_total.clone();
+    let paged_cb = std::sync::Arc::clone(&paged_total);
     pool.for_each_page(
         &format!("SELECT name FROM {table} ORDER BY name, id"),
         BatchReadOptions::default().page_size(3),
         move |page| {
-            let paged_cb = paged_cb.clone();
+            let paged_cb = std::sync::Arc::clone(&paged_cb);
             async move {
                 paged_cb.fetch_add(page.len(), std::sync::atomic::Ordering::SeqCst);
                 Ok(())
@@ -1020,13 +1023,13 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
 
     hit("fn", "ClickHousePool::for_each_page_with_params");
     let filtered_total = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let filtered_cb = filtered_total.clone();
+    let filtered_cb = std::sync::Arc::clone(&filtered_total);
     pool.for_each_page_with_params(
         &format!("SELECT name FROM {table} WHERE id >= {{min_id:UInt64}} ORDER BY id"),
         &[("min_id", "2")],
         BatchReadOptions::default().page_size(10),
         move |page| {
-            let filtered_cb = filtered_cb.clone();
+            let filtered_cb = std::sync::Arc::clone(&filtered_cb);
             async move {
                 filtered_cb.fetch_add(page.len(), std::sync::atomic::Ordering::SeqCst);
                 Ok(())
@@ -1157,7 +1160,7 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
         )
         .await
         .expect("client query_with_format_and_params 必须成功");
-    assert!(client_fmt_params.contains("9"), "{client_fmt_params}");
+    assert!(client_fmt_params.contains('9'), "{client_fmt_params}");
 
     hit("fn", "ClickHouseClient::query_json_each_row");
     let client_json = client
@@ -1180,13 +1183,13 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
 
     hit("fn", "ClickHouseClient::for_each_page");
     let client_paged = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let client_paged_cb = client_paged.clone();
+    let client_paged_cb = std::sync::Arc::clone(&client_paged);
     client
         .for_each_page(
             &format!("SELECT id FROM {table}_c ORDER BY id"),
             BatchReadOptions::default().page_size(1),
             move |page| {
-                let client_paged_cb = client_paged_cb.clone();
+                let client_paged_cb = std::sync::Arc::clone(&client_paged_cb);
                 async move {
                     client_paged_cb.fetch_add(page.len(), std::sync::atomic::Ordering::SeqCst);
                     Ok(())
@@ -1203,14 +1206,14 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
 
     hit("fn", "ClickHouseClient::for_each_page_with_params");
     let client_filtered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let client_filtered_cb = client_filtered.clone();
+    let client_filtered_cb = std::sync::Arc::clone(&client_filtered);
     client
         .for_each_page_with_params(
             &format!("SELECT id FROM {table}_c WHERE id = {{target:UInt64}}"),
             &[("target", "10")],
             BatchReadOptions::default(),
             move |page| {
-                let client_filtered_cb = client_filtered_cb.clone();
+                let client_filtered_cb = std::sync::Arc::clone(&client_filtered_cb);
                 async move {
                     client_filtered_cb.fetch_add(page.len(), std::sync::atomic::Ordering::SeqCst);
                     Ok(())

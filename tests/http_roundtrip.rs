@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 以简化断言"
 )]
 //! 基于本地一次性 HTTP 服务的数据面行为：请求次数、认证方式、错误映射与统计计数。
 //!

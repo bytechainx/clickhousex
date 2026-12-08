@@ -1,6 +1,6 @@
-//! ClickHouse 错误类型。
+//! `ClickHouse` 错误类型。
 //!
-//! 远端错误只保留 HTTP 状态码与 ClickHouse 数字错误码；服务端响应正文、
+//! 远端错误只保留 HTTP 状态码与 `ClickHouse` 数字错误码；服务端响应正文、
 //! SQL 片段、payload 与认证信息一律不进入错误消息，避免随日志外泄。
 
 /// `clickhousex` 统一错误类型。

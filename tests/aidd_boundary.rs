@@ -2,18 +2,19 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 以简化断言"
 )]
 //! AIDD 对抗 / 边界用例（特性 002）。
 //!
 //! 候选由 AI 生成，逐条人工复核后仅保留「结论=保留」项；丢弃项登记于 PR 描述。
-//!
-//! // AIDD: 标识符长度 192/193 边界 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 注入防护标识符白名单 | 结论=保留
-//! // AIDD: batch_size 与行数相等/超出 1 行 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 失败与并发（拒绝越界批量） | 结论=保留
-//! // AIDD: max_rows_per_chunk = 0 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=契约 chunk_ranges 抬升为 1 | 结论=保留
-//! // AIDD: 查询参数名以数字开头 / 为空 / 下划线开头 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 SQL 参数名白名单 | 结论=保留
-//! // AIDD: TabSeparated 尾随空列与 CRLF | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §5 TabSeparated 解析边界 | 结论=保留
-//! // AIDD: chunk_ranges 总数为 0 / 上限为 0 / 上限大于总数 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §5 分块计算覆盖 | 结论=保留
+
+// AIDD: 标识符长度 192/193 边界 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 注入防护标识符白名单 | 结论=保留
+// AIDD: batch_size 与行数相等/超出 1 行 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 失败与并发（拒绝越界批量） | 结论=保留
+// AIDD: max_rows_per_chunk = 0 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=契约 chunk_ranges 抬升为 1 | 结论=保留
+// AIDD: 查询参数名以数字开头 / 为空 / 下划线开头 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 SQL 参数名白名单 | 结论=保留
+// AIDD: TabSeparated 尾随空列与 CRLF | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §5 TabSeparated 解析边界 | 结论=保留
+// AIDD: chunk_ranges 总数为 0 / 上限为 0 / 上限大于总数 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §5 分块计算覆盖 | 结论=保留
 
 use std::time::Duration;
 
@@ -138,7 +139,7 @@ fn tab_separated_boundaries() {
         "CRLF 行尾不得把 \\r 带进单元格"
     );
     assert!(parse_tab_separated_rows("\n\n").is_empty(), "纯空行跳过");
-    assert!(parse_tab_separated_rows("").is_empty());
+    assert_eq!(parse_tab_separated_rows(""), Vec::<Vec<String>>::new());
 }
 
 /// 边界：`chunk_ranges` 在总数为 0、上限为 0、上限大于总数与恰好整除时的形态。

@@ -10,6 +10,10 @@ use super::{ClickHouseConfig, ENV_PLAIN_HTTP_HOSTS};
 
 impl ClickHouseConfig {
     /// 校验配置合法性（建立连接前 fail-fast）。
+    ///
+    /// # Errors
+    ///
+    /// 任一字段（主机、端口、超时、并发上限、TLS 材料或重试参数）非法时返回 [`ClickHouseError::Config`]。
     pub fn validate(&self) -> ClickHouseResult<()> {
         if self.max_in_flight < 1 {
             return Err(ClickHouseError::Config("max_in_flight 必须 ≥ 1".to_owned()));

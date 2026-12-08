@@ -2,17 +2,18 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 以简化断言"
 )]
 //! SDD 规格对照（特性 002）：把 `docs/标准.md` 的章节条款转成可执行断言。
 //!
 //! 章节与断言一一对应，`SPEC-MAP` 表即映射清单。
-//!
-//! // SPEC-MAP: S-1 | 1. 定位 | assert_positioning
-//! // SPEC-MAP: S-2 | 2. 字段治理 | assert_field_governance
-//! // SPEC-MAP: S-3 | 3. 安全约定 | assert_security_conventions
-//! // SPEC-MAP: S-4 | 4. 失败与并发 | assert_failure_and_concurrency
-//! // SPEC-MAP: S-5 | 5. 验收 | assert_acceptance
+
+// SPEC-MAP: S-1 | 1. 定位 | assert_positioning
+// SPEC-MAP: S-2 | 2. 字段治理 | assert_field_governance
+// SPEC-MAP: S-3 | 3. 安全约定 | assert_security_conventions
+// SPEC-MAP: S-4 | 4. 失败与并发 | assert_failure_and_concurrency
+// SPEC-MAP: S-5 | 5. 验收 | assert_acceptance
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -157,7 +158,7 @@ fn assert_field_governance() {
     // 端口协议：两变量取值冲突时立即报错，而非静默取其一，且不回显取值。
     let guard = ENV_LOCK
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_env();
     std::env::set_var(ENV_HTTP_PORT, "8123");
     std::env::set_var(ENV_PORT, "8443");

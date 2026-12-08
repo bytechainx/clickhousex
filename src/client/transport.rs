@@ -1,4 +1,4 @@
-//! ClickHouse HTTP 传输与编码辅助。
+//! `ClickHouse` HTTP 传输与编码辅助。
 //!
 //! 本模块集中 `client` 的**实现细节**：URL 构造、参数与标识符校验、行编码与字节分片、
 //! HTTP 客户端构造，以及传输 / HTTP 错误到 [`ClickHouseError`] 的映射。
@@ -14,7 +14,7 @@ use crate::error::{ClickHouseError, ClickHouseResult};
 
 use super::{OutputFormat, ERROR_RESPONSE_CAPTURE_LIMIT, MAX_IDENT_LEN};
 
-/// ClickHouse HTTP 查询参数白名单（仅允许安全的写入与执行控制设置）。
+/// `ClickHouse` HTTP 查询参数白名单（仅允许安全的写入与执行控制设置）。
 const ALLOWED_HTTP_SETTINGS: &[&str] = &[
     "max_partitions_per_insert_block",
     "wait_end_of_query",
@@ -26,7 +26,7 @@ const ALLOWED_HTTP_SETTINGS: &[&str] = &[
     "decimal_check_overflow",
 ];
 
-/// 校验 ClickHouse HTTP 查询参数设置：键必须在安全白名单内，值非空、不含控制字符且满足键级值约束。
+/// 校验 `ClickHouse` HTTP 查询参数设置：键必须在安全白名单内，值非空、不含控制字符且满足键级值约束。
 pub(super) fn validate_http_settings(settings: &BTreeMap<String, String>) -> ClickHouseResult<()> {
     for (key, value) in settings {
         if !ALLOWED_HTTP_SETTINGS.contains(&key.as_str()) {
@@ -52,7 +52,6 @@ pub(super) fn validate_http_settings(settings: &BTreeMap<String, String>) -> Cli
                     "ClickHouse HTTP 设置项 `output_format_json_quote_decimals` 仅允许 \"1\" 或 \"0\"".to_owned(),
                 ));
             }
-            "output_format_json_quote_decimals" => {}
             _ => {}
         }
     }
@@ -293,7 +292,7 @@ pub(super) fn map_transport_error(error: &reqwest::Error) -> ClickHouseError {
     ClickHouseError::Connection(format!("{stage}失败（远端不可达或被拒绝）"))
 }
 
-/// 把 HTTP 状态码 + ClickHouse 错误码映射为错误；响应正文永不进入消息。
+/// 把 HTTP 状态码 + `ClickHouse` 错误码映射为错误；响应正文永不进入消息。
 pub(super) fn map_http_error(status: StatusCode, body: &[u8]) -> ClickHouseError {
     let server_code = clickhouse_server_code(body);
     let context = safe_http_error_context(status, server_code);
@@ -305,11 +304,9 @@ pub(super) fn map_http_error(status: StatusCode, body: &[u8]) -> ClickHouseError
         return ClickHouseError::Unavailable(context);
     }
     match server_code {
-        // UNKNOWN_TABLE(60) / UNKNOWN_DATABASE(81) / TABLE_ALREADY_EXISTS(57)。
-        Some(60 | 81 | 57) => ClickHouseError::Backend(context),
         // TIMEOUT_EXCEEDED(159)：服务端侧超时，可重试。
         Some(159) => ClickHouseError::Unavailable(context),
-        // 其余 4xx 多为 SQL 语法或参数问题。
+        // UNKNOWN_TABLE(60) / UNKNOWN_DATABASE(81) / TABLE_ALREADY_EXISTS(57) 及其他 4xx 均视为远端业务错误。
         _ => ClickHouseError::Backend(context),
     }
 }
@@ -334,7 +331,7 @@ pub(super) async fn read_error_prefix(
     Ok(prefix)
 }
 
-/// 解析 ClickHouse 错误体开头的 `Code: <n>`（仅扫描前缀）。
+/// 解析 `ClickHouse` 错误体开头的 `Code: <n>`（仅扫描前缀）。
 pub(super) fn clickhouse_server_code(body: &[u8]) -> Option<u32> {
     let body = std::str::from_utf8(body).ok()?.trim_start();
     let rest = body.strip_prefix("Code:")?.trim_start();

@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 以简化断言"
 )]
 //! 纯函数行为：TabSeparated 解析、分块、URL 构造与错误可重试判定。
 
@@ -21,8 +22,8 @@ fn parse_tab_separated_rows_splits_columns_and_skips_blank_lines() {
             vec!["2".to_owned(), "bar".to_owned(), "baz".to_owned()],
         ]
     );
-    assert!(parse_tab_separated_rows("").is_empty());
-    assert!(parse_tab_separated_rows("\n\n").is_empty());
+    assert_eq!(parse_tab_separated_rows(""), Vec::<Vec<String>>::new());
+    assert_eq!(parse_tab_separated_rows("\n\n"), Vec::<Vec<String>>::new());
     // 单列（无 tab）同样成行。
     assert_eq!(
         parse_tab_separated_rows("42\n"),
@@ -32,7 +33,7 @@ fn parse_tab_separated_rows_splits_columns_and_skips_blank_lines() {
 
 #[test]
 fn chunk_ranges_covers_boundaries() {
-    assert!(chunk_ranges(0, 4).is_empty());
+    assert_eq!(chunk_ranges(0, 4), Vec::new());
     assert_eq!(chunk_ranges(4, 4), vec![(0, 4)]);
     assert_eq!(chunk_ranges(4, 5), vec![(0, 4)]);
     assert_eq!(chunk_ranges(5, 2), vec![(0, 2), (2, 4), (4, 5)]);

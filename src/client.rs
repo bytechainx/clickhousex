@@ -1,4 +1,4 @@
-//! ClickHouse HTTP 客户端与连接池（默认端口 8123）。
+//! `ClickHouse` HTTP 客户端与连接池（默认端口 8123）。
 //!
 //! - [`ClickHouseClient`]：单连接语义，同步构造，内置并发额度为 1（请求串行化）。
 //! - [`ClickHousePool`]：并发受控，异步 [`ClickHousePool::connect`] 构造，
@@ -34,7 +34,7 @@ pub struct BatchInsertOptions {
     pub max_bytes_per_chunk: usize,
     /// 单次 [`ClickHousePool::insert_batch`] 允许的最大总行数（0 表示不限制）。
     pub batch_size: usize,
-    /// 白名单内的 ClickHouse HTTP 查询参数设置（请求发起前校验并附加到 URL）。
+    /// 白名单内的 `ClickHouse` HTTP 查询参数设置（请求发起前校验并附加到 URL）。
     pub http_settings: BTreeMap<String, String>,
 }
 
@@ -71,7 +71,7 @@ impl BatchInsertOptions {
         self
     }
 
-    /// 追加一项白名单内的 ClickHouse HTTP 查询设置（请求发起前校验）。
+    /// 追加一项白名单内的 `ClickHouse` HTTP 查询设置（请求发起前校验）。
     #[must_use]
     pub fn with_http_setting(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.http_settings.insert(key.into(), value.into());
@@ -79,15 +79,15 @@ impl BatchInsertOptions {
     }
 }
 
-/// 查询与语句执行选项（承载白名单 ClickHouse HTTP 查询参数设置）。
+/// 查询与语句执行选项（承载白名单 `ClickHouse` HTTP 查询参数设置）。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QueryOptions {
-    /// 白名单内的 ClickHouse HTTP 查询参数设置（请求发起前校验并附加到 URL）。
+    /// 白名单内的 `ClickHouse` HTTP 查询参数设置（请求发起前校验并附加到 URL）。
     pub http_settings: BTreeMap<String, String>,
 }
 
 impl QueryOptions {
-    /// 追加一项白名单内的 ClickHouse HTTP 查询设置（请求发起前校验）。
+    /// 追加一项白名单内的 `ClickHouse` HTTP 查询设置（请求发起前校验）。
     #[must_use]
     pub fn with_http_setting(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.http_settings.insert(key.into(), value.into());
@@ -95,10 +95,11 @@ impl QueryOptions {
     }
 }
 
-/// 查询结果输出格式（对应 ClickHouse `FORMAT` 子句）。
+/// 查询结果输出格式（对应 `ClickHouse` `FORMAT` 子句）。
 ///
 /// 只覆盖行式文本协议族；二进制 `Native` 等格式不在本枚举范围内。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum OutputFormat {
     /// `TabSeparated`：制表符分隔，`query` 系列方法的现有行为。
     #[default]
@@ -116,7 +117,7 @@ pub enum OutputFormat {
 }
 
 impl OutputFormat {
-    /// ClickHouse `FORMAT` 子句使用的格式名。
+    /// `ClickHouse` `FORMAT` 子句使用的格式名。
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -199,7 +200,7 @@ pub struct ClickHouseHealth {
     pub latency_ms: u64,
 }
 
-/// 单连接 ClickHouse HTTP 客户端。
+/// 单连接 `ClickHouse` HTTP 客户端。
 ///
 /// 内部为 `Arc`，克隆廉价；请求串行化（并发额度 1）。
 #[derive(Clone)]
@@ -207,7 +208,7 @@ pub struct ClickHouseClient {
     inner: Arc<Inner>,
 }
 
-/// 并发受控的 ClickHouse HTTP 连接池。
+/// 并发受控的 `ClickHouse` HTTP 连接池。
 ///
 /// 复用同一个 `reqwest::Client` 连接池，并以信号量限制全局 in-flight 请求数。
 /// 内部为 `Arc`，克隆廉价；[`ClickHousePool::close`] 后拒绝新请求。
@@ -221,6 +222,10 @@ impl ClickHouseClient {
     ///
     /// TLS CA / 客户端证书文件在此时读取，因此缺文件会立即返回
     /// [`ClickHouseError::Config`]。
+    ///
+    /// # Errors
+    ///
+    /// 配置未通过校验、TLS 证书文件无法读取或 HTTP 客户端构建失败时返回 [`ClickHouseError::Config`]。
     pub fn new(config: ClickHouseConfig) -> ClickHouseResult<Self> {
         Ok(Self {
             inner: Arc::new(Inner::new(config, CLIENT_PERMITS)?),
@@ -230,6 +235,10 @@ impl ClickHouseClient {
 
 impl ClickHousePool {
     /// 按配置建立连接池，并执行一次 `ping` 验证连通性。
+    ///
+    /// # Errors
+    ///
+    /// 配置非法、TLS 材料读取失败、后台构建任务异常或首次 `ping` 探测失败时返回对应 [`ClickHouseError`]。
     pub async fn connect(config: ClickHouseConfig) -> ClickHouseResult<Self> {
         let permits = config.max_in_flight;
         let build_config = config.clone();
@@ -247,6 +256,10 @@ impl ClickHousePool {
     }
 
     /// 从环境变量加载配置并建立连接池。
+    ///
+    /// # Errors
+    ///
+    /// 环境变量解析失败、配置非法或首次 `ping` 连通性校验失败时返回对应 [`ClickHouseError`]。
     pub async fn connect_from_env() -> ClickHouseResult<Self> {
         Self::connect(ClickHouseConfig::from_env()?).await
     }
@@ -257,6 +270,10 @@ macro_rules! impl_connection_api {
     ($ty:ident) => {
         impl $ty {
             /// 健康检查：执行 `SELECT 1`，成功返回 `Ok(())`。
+            ///
+            /// # Errors
+            ///
+            /// 连接已关闭、网络传输超时/失败、远端返回错误或响应不符合协议时返回对应 [`ClickHouseError`]。
             pub async fn ping(&self) -> ClickHouseResult<()> {
                 self.inner.ping().await
             }
@@ -270,6 +287,10 @@ macro_rules! impl_connection_api {
             }
 
             /// 执行不返回结果集的 SQL（DDL / DML）。
+            ///
+            /// # Errors
+            ///
+            /// 连接已关闭、等待并发许可超时、网络传输失败或远端返回 HTTP 错误时返回对应 [`ClickHouseError`]。
             pub async fn execute(&self, sql: &str) -> ClickHouseResult<()> {
                 let empty = BTreeMap::new();
                 let _ = self.inner.post_query(sql, None, &[], &empty).await?;
@@ -277,6 +298,10 @@ macro_rules! impl_connection_api {
             }
 
             /// 带白名单 HTTP 设置执行不返回结果集的 SQL（DDL / DML）。
+            ///
+            /// # Errors
+            ///
+            /// `options.http_settings` 含非法设置、连接已关闭或请求执行失败时返回对应 [`ClickHouseError`]。
             pub async fn execute_with_options(
                 &self,
                 sql: &str,
@@ -290,10 +315,14 @@ macro_rules! impl_connection_api {
                 Ok(())
             }
 
-            /// 执行查询并返回原始响应文本（ClickHouse 默认 `TabSeparated`）。
+            /// 执行查询并返回原始响应文本（`ClickHouse` 默认 `TabSeparated`）。
             ///
             /// 瞬时错误按 [`RetryConfig`](crate::RetryConfig) 自动重试；
             /// 永久错误立即上抛。
+            ///
+            /// # Errors
+            ///
+            /// 连接已关闭、重试耗尽后仍传输失败或远端返回错误时返回对应 [`ClickHouseError`]。
             pub async fn query_text(&self, sql: &str) -> ClickHouseResult<String> {
                 let empty = BTreeMap::new();
                 self.inner.post_query_read(sql, &[], &empty).await
@@ -302,6 +331,10 @@ macro_rules! impl_connection_api {
             /// 执行查询并按行返回结果（`TabSeparated`）。
             ///
             /// 重试语义同 [`query_text`](Self::query_text)。
+            ///
+            /// # Errors
+            ///
+            /// 查询执行失败时返回对应 [`ClickHouseError`]。
             pub async fn query(&self, sql: &str) -> ClickHouseResult<Vec<Vec<String>>> {
                 let empty = BTreeMap::new();
                 let text = self.inner.post_query_read(sql, &[], &empty).await?;
@@ -314,6 +347,10 @@ macro_rules! impl_connection_api {
             /// 参数名必须是字母/数字/下划线组合。
             ///
             /// 重试语义同 [`query_text`](Self::query_text)。
+            ///
+            /// # Errors
+            ///
+            /// 参数名非法或查询执行失败时返回对应 [`ClickHouseError`]。
             pub async fn query_with_params(
                 &self,
                 sql: &str,
@@ -328,7 +365,11 @@ macro_rules! impl_connection_api {
             /// 带查询参数与白名单 HTTP 设置执行查询并按行返回结果。
             ///
             /// 参数规则同 [`query_with_params`](Self::query_with_params)；
-            /// `options.http_settings` 仅允许安全白名单内的 ClickHouse HTTP 设置项。
+            /// `options.http_settings` 仅允许安全白名单内的 `ClickHouse` HTTP 设置项。
+            ///
+            /// # Errors
+            ///
+            /// 参数名或 HTTP 设置非法、连接已关闭或查询执行失败时返回对应 [`ClickHouseError`]。
             pub async fn query_with_options(
                 &self,
                 sql: &str,
@@ -350,6 +391,10 @@ macro_rules! impl_connection_api {
             /// 目标数据库统一由 [`ClickHouseConfig::database`] 经 HTTP `database` 查询参数指定。
             ///
             /// 空 `rows` 直接返回 `Ok(())`（不发起请求）。
+            ///
+            /// # Errors
+            ///
+            /// 表名非法、行数据不是 JSON object、连接已关闭或写入请求失败时返回对应 [`ClickHouseError`]。
             pub async fn insert_json_each_row(
                 &self,
                 table: &str,
@@ -377,6 +422,10 @@ macro_rules! impl_connection_api {
             ///
             /// 空 `rows` 直接返回 `Ok(())`（仍先校验 `table` 与 `options.http_settings`）；
             /// 总行数超过 `batch_size`（非 0 时）返回 [`ClickHouseError::Invalid`]。
+            ///
+            /// # Errors
+            ///
+            /// 表名或 HTTP 设置非法、总行数超过 `batch_size`、行数据非法或任一分块写入失败时返回对应 [`ClickHouseError`]。
             pub async fn insert_batch(
                 &self,
                 table: &str,
@@ -417,6 +466,10 @@ macro_rules! impl_connection_api {
             /// 响应正文不回显到错误消息。
             ///
             /// 重试语义同 [`query_text`](Self::query_text)。
+            ///
+            /// # Errors
+            ///
+            /// `sql` 为空或查询执行失败时返回对应 [`ClickHouseError`]。
             pub async fn query_with_format(
                 &self,
                 sql: &str,
@@ -434,6 +487,10 @@ macro_rules! impl_connection_api {
             ///
             /// 参数规则同 [`query_with_params`](Self::query_with_params)；
             /// `sql` 末尾不得自带 `FORMAT` 子句。
+            ///
+            /// # Errors
+            ///
+            /// 参数名非法、`sql` 为空或查询执行失败时返回对应 [`ClickHouseError`]。
             pub async fn query_with_format_and_params(
                 &self,
                 sql: &str,
@@ -453,6 +510,10 @@ macro_rules! impl_connection_api {
             ///
             /// 任一行不是合法 JSON 时返回 [`ClickHouseError::Serialization`]，
             /// 错误消息不回显响应正文。
+            ///
+            /// # Errors
+            ///
+            /// `sql` 为空、查询执行失败或响应行 JSON 解析失败时返回对应 [`ClickHouseError`]。
             pub async fn query_json_each_row(&self, sql: &str) -> ClickHouseResult<Vec<Value>> {
                 let text = self
                     .query_with_format(sql, OutputFormat::JsonEachRow)
@@ -461,6 +522,10 @@ macro_rules! impl_connection_api {
             }
 
             /// 带查询参数以 `JSONEachRow` 执行查询并解析为 JSON object 列表。
+            ///
+            /// # Errors
+            ///
+            /// 参数名非法、`sql` 为空、查询执行失败或响应行 JSON 解析失败时返回对应 [`ClickHouseError`]。
             pub async fn query_json_each_row_with_params(
                 &self,
                 sql: &str,
@@ -480,6 +545,10 @@ macro_rules! impl_connection_api {
             /// `options.max_pages`（非 0 时）后正常返回 `Ok(())`。
             ///
             /// 回调返回 `Err` 时立即中止并上抛；每次取页走读路径重试语义。
+            ///
+            /// # Errors
+            ///
+            /// `sql` 为空或包含冲突子句、某页查询失败或回调 `f` 返回错误时返回对应 [`ClickHouseError`]。
             pub async fn for_each_page<F, Fut>(
                 &self,
                 sql: &str,
@@ -494,6 +563,10 @@ macro_rules! impl_connection_api {
             }
 
             /// 带查询参数的分页读，规则同 [`for_each_page`](Self::for_each_page)。
+            ///
+            /// # Errors
+            ///
+            /// 参数名非法、`sql` 非法、某页查询失败或回调 `f` 返回错误时返回对应 [`ClickHouseError`]。
             pub async fn for_each_page_with_params<F, Fut>(
                 &self,
                 sql: &str,
@@ -562,6 +635,10 @@ macro_rules! impl_connection_api {
             }
 
             /// 关闭：拒绝后续请求，等待在途操作结束后返回（连接由 `Drop` 回收）。
+            ///
+            /// # Errors
+            ///
+            /// 等待在途请求排空超时时返回 [`ClickHouseError::Timeout`]，信号量异常关闭时返回 [`ClickHouseError::Closed`]。
             pub async fn close(&self) -> ClickHouseResult<()> {
                 self.inner.close().await
             }
@@ -609,7 +686,7 @@ struct Inner {
     closed: AtomicBool,
 }
 
-/// 解析 ClickHouse 默认 `TabSeparated` 文本为行列。
+/// 解析 `ClickHouse` 默认 `TabSeparated` 文本为行列。
 ///
 /// 跳过空行；按 tab 分列。纯函数。
 ///
@@ -639,7 +716,7 @@ pub fn parse_tab_separated_rows(text: &str) -> Vec<Vec<String>> {
     rows
 }
 
-/// 解析 ClickHouse `JSONEachRow` 响应为 JSON 值列表。
+/// 解析 `ClickHouse` `JSONEachRow` 响应为 JSON 值列表。
 ///
 /// 跳过空行；任一行不是合法 JSON 时返回 [`ClickHouseError::Serialization`]，
 /// 错误消息不回显响应正文。纯函数。
@@ -795,7 +872,7 @@ mod tests {
 
     #[test]
     fn chunk_ranges_concrete_sizes() {
-        assert!(chunk_ranges(0, 10).is_empty());
+        assert_eq!(chunk_ranges(0, 10), Vec::new());
         assert_eq!(chunk_ranges(5, 10), vec![(0, 5)]);
         assert_eq!(chunk_ranges(5, 2), vec![(0, 2), (2, 4), (4, 5)]);
         assert_eq!(chunk_ranges(3, 1), vec![(0, 1), (1, 2), (2, 3)]);
@@ -813,8 +890,11 @@ mod tests {
                 vec!["c".to_owned(), "d".to_owned(), "e".to_owned()]
             ]
         );
-        assert!(parse_tab_separated_rows("").is_empty());
-        assert!(parse_tab_separated_rows("\n\n\n").is_empty());
+        assert_eq!(parse_tab_separated_rows(""), Vec::<Vec<String>>::new());
+        assert_eq!(
+            parse_tab_separated_rows("\n\n\n"),
+            Vec::<Vec<String>>::new()
+        );
     }
 
     #[test]
@@ -1101,7 +1181,10 @@ mod tests {
         let error = parse_json_each_row("{\"a\":1}\nnot-json\n").expect_err("坏行必须失败");
         assert!(matches!(error, ClickHouseError::Serialization(_)));
         assert!(!error.to_string().contains("not-json"));
-        assert!(parse_json_each_row("").expect("空文本").is_empty());
+        assert_eq!(
+            parse_json_each_row("").expect("空文本"),
+            Vec::<Value>::new()
+        );
     }
 
     #[test]

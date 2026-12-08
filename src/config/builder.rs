@@ -48,6 +48,10 @@ impl ClickHouseConfigBuilder {
 
     /// 设置是否启用 HTTPS。
     #[must_use]
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "保持既有公开构建器 API 兼容，显式接收布尔开关设置 tls"
+    )]
     pub fn tls(mut self, enabled: bool) -> Self {
         self.inner.tls = enabled;
         self
@@ -132,6 +136,10 @@ impl ClickHouseConfigBuilder {
 
     /// 设置是否通过 URL 查询参数传递凭据。
     #[must_use]
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "保持既有公开构建器 API 兼容，显式接收布尔开关设置 auth_in_url"
+    )]
     pub fn auth_in_url(mut self, enabled: bool) -> Self {
         self.inner.auth_in_url = enabled;
         self
@@ -145,6 +153,10 @@ impl ClickHouseConfigBuilder {
     }
 
     /// 校验并产出配置。
+    ///
+    /// # Errors
+    ///
+    /// 配置字段不满足校验规则时返回 [`ClickHouseError::Config`](crate::ClickHouseError::Config)。
     pub fn build(self) -> ClickHouseResult<ClickHouseConfig> {
         self.inner.validate()?;
         Ok(self.inner)

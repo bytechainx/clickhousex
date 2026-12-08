@@ -1,4 +1,4 @@
-//! ClickHouse 重试策略：指数退避 + 抖动。
+//! `ClickHouse` 重试策略：指数退避 + 抖动。
 //!
 //! 重试判定完全依赖 [`ClickHouseError::is_retryable`]：
 //! - 可重试错误（网络抖动、超时、HTTP 429/5xx、远端暂不可用）→ 按配置退避后重试；
@@ -79,6 +79,10 @@ impl RetryConfig {
     /// - `max_retries` 不得超过 `MAX_RETRIES`（10 次）；
     /// - `max_delay` 不得小于 `initial_delay`；
     /// - `initial_delay` 与 `max_delay` 均不得为零（启用重试时）。
+    ///
+    /// # Errors
+    ///
+    /// 重试次数超上界、延迟区间倒置或启用重试时延迟为零，返回 [`ClickHouseError::Config`]。
     pub fn validate(&self) -> ClickHouseResult<()> {
         if self.max_retries > MAX_RETRIES {
             return Err(ClickHouseError::Config(format!(
@@ -112,8 +116,8 @@ impl RetryConfig {
     /// 再叠加 ±25% 随机抖动。
     #[must_use]
     pub fn delay_for(&self, retry_index: u32) -> Duration {
-        let base_ms = self.initial_delay.as_millis() as u64;
-        let max_ms = self.max_delay.as_millis() as u64;
+        let base_ms = u64::try_from(self.initial_delay.as_millis()).unwrap_or(u64::MAX);
+        let max_ms = u64::try_from(self.max_delay.as_millis()).unwrap_or(u64::MAX);
         if base_ms == 0 || max_ms == 0 {
             return Duration::ZERO;
         }
@@ -158,7 +162,7 @@ where
                     op = op_name,
                     attempt = attempt,
                     max_retries = config.max_retries,
-                    delay_ms = delay.as_millis() as u64,
+                    delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
                     error = %error,
                     "clickhouse 操作失败，按退避策略重试",
                 );
@@ -174,8 +178,12 @@ where
 // 无依赖伪随机抖动（xorshift64），仅供退避使用，不需要密码学强度。
 // ---------------------------------------------------------------------------
 
-/// 抖动因子常量（±25%）。
-const JITTER_RATIO: f64 = 0.25;
+/// 抖动定点数分母（对应 1.0）。
+const JITTER_SCALE: u128 = 1_000_000;
+/// 抖动因子下界（对应 `1.0 - 0.25`）。
+const JITTER_MIN_NUM: u128 = 750_000;
+/// 抖动因子跨度（对应 `2 * 0.25`）。
+const JITTER_SPAN: u64 = 500_000;
 
 /// 金伽马（xorshift 乘数）。
 const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -185,20 +193,15 @@ const FALLBACK_SEED: u64 = 0x2545_F491_4F6C_DD1D;
 static STATE: AtomicU64 = AtomicU64::new(0);
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// 在 `±JITTER_RATIO` 范围内抖动延迟毫秒值。
-fn jitter(base_ms: u64) -> u64 {
-    let factor = 1.0 - JITTER_RATIO + 2.0 * JITTER_RATIO * random_unit();
-    (base_ms as f64 * factor).max(1.0) as u64
-}
-
-/// 返回 `[0, 1)` 范围内的无依赖伪随机数。
-fn random_unit() -> f64 {
+/// 生成下一个伪随机 `u64`（xorshift64）。
+fn next_u64() -> u64 {
     let mut state = STATE.load(Ordering::Relaxed);
     if state == 0 {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_nanos() as u64)
-            .unwrap_or(FALLBACK_SEED);
+            .map_or(FALLBACK_SEED, |elapsed| {
+                u64::try_from(elapsed.as_nanos() & u128::from(u64::MAX)).unwrap_or(FALLBACK_SEED)
+            });
         state = nanos ^ COUNTER.fetch_add(GOLDEN_GAMMA, Ordering::Relaxed);
         if state == 0 {
             state = FALLBACK_SEED;
@@ -208,7 +211,22 @@ fn random_unit() -> f64 {
     state ^= state >> 7;
     state ^= state << 17;
     STATE.store(state, Ordering::Relaxed);
-    (state >> 11) as f64 / (1u64 << 53) as f64
+    state
+}
+
+/// 在 ±25% 范围内抖动延迟毫秒值。
+fn jitter(base_ms: u64) -> u64 {
+    let factor_num = JITTER_MIN_NUM + u128::from(next_u64() % JITTER_SPAN);
+    let scaled = (u128::from(base_ms) * factor_num) / JITTER_SCALE;
+    u64::try_from(scaled).unwrap_or(u64::MAX).max(1)
+}
+
+/// 返回 `[0, 1)` 范围内的无依赖伪随机数。
+#[cfg(test)]
+fn random_unit() -> f64 {
+    // 构造 `[1.0, 2.0)` 区间的 IEEE-754 f64 后减 1.0，避免整数到浮点的有损 as 转换。
+    const ONE_BITS: u64 = 0x3ff0_0000_0000_0000;
+    f64::from_bits(ONE_BITS | (next_u64() >> 12)) - 1.0
 }
 
 #[cfg(test)]
@@ -290,10 +308,10 @@ mod tests {
             enabled: true,
         };
         // 无抖动校验（两次调用可能不同值，仅断言范围）
-        let d1 = config.delay_for(1).as_millis() as u64;
-        let d2 = config.delay_for(2).as_millis() as u64;
-        let d3 = config.delay_for(3).as_millis() as u64;
-        let d4 = config.delay_for(4).as_millis() as u64;
+        let d1 = config.delay_for(1).as_millis();
+        let d2 = config.delay_for(2).as_millis();
+        let d3 = config.delay_for(3).as_millis();
+        let d4 = config.delay_for(4).as_millis();
         assert!((75..=125).contains(&d1), "d1={d1} 应在 100±25% 范围");
         assert!((150..=250).contains(&d2), "d2={d2} 应在 200±25% 范围");
         assert!((300..=500).contains(&d3), "d3={d3} 应在 400±25% 范围");
@@ -322,7 +340,7 @@ mod tests {
         };
         let mut seen = std::collections::HashSet::new();
         for _ in 0..64 {
-            let millis = config.delay_for(1).as_millis() as u64;
+            let millis = config.delay_for(1).as_millis();
             assert!((750..=1_250).contains(&millis), "抖动越界: {millis}");
             seen.insert(millis);
         }

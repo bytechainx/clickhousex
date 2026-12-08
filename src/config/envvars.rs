@@ -20,6 +20,10 @@ impl ClickHouseConfig {
     /// 从环境变量加载（前缀 `FOUNDATIONX_CLICKHOUSEX_`），未设置项使用默认值。
     ///
     /// 加载后立即 [`validate`](Self::validate)。
+    ///
+    /// # Errors
+    ///
+    /// 环境变量取值非法、端口冲突或最终配置未通过校验时返回 [`ClickHouseError::Config`]。
     pub fn from_env() -> ClickHouseResult<Self> {
         let mut config = Self::default();
         config.apply_env_overrides()?;

@@ -1,6 +1,6 @@
-//! `clickhousex` — ClickHouse HTTP 适配器（生产客户端，默认端口 8123）。
+//! `clickhousex` — `ClickHouse` HTTP 适配器（生产客户端，默认端口 8123）。
 //!
-//! 只提供 ClickHouse HTTP 协议、连接、查询、写入与健康检查原语；不包含任何
+//! 只提供 `ClickHouse` HTTP 协议、连接、查询、写入与健康检查原语；不包含任何
 //! 领域模型或业务表结构，零内部耦合。
 //!
 //! # 特性
@@ -12,7 +12,7 @@
 //!   [`ClickHousePool::query_with_params`]（返回行）、[`ClickHousePool::insert_batch`]
 //!   （按行数/字节分块写入 `JSONEachRow`）；批量读侧提供
 //!   [`ClickHousePool::query_with_format`]（`OutputFormat` 输出格式）、
-//!   [`ClickHousePool::query_json_each_row`]（JSONEachRow 解析）与
+//!   [`ClickHousePool::query_json_each_row`]（`JSONEachRow` 解析）与
 //!   [`ClickHousePool::for_each_page`]（`LIMIT/OFFSET` 分页、逐页回调）。
 //! - **认证**：`Authorization: Basic` 头（默认）或 URL 查询参数
 //!   （`ClickHouseConfig::auth_in_url`）；支持 PEM CA 与 mTLS 客户端证书。
@@ -82,7 +82,8 @@
         clippy::unwrap_used,
         clippy::expect_used,
         clippy::panic,
-        clippy::unreachable
+        clippy::unreachable,
+        reason = "测试代码允许使用 unwrap/expect/panic/unreachable 以简化断言"
     )
 )]
 #![deny(missing_docs)]

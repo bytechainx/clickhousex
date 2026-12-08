@@ -1,4 +1,4 @@
-//! ClickHouse 连接配置（`ClickHouseConfig` / `ClickHouseConfigBuilder`）。
+//! `ClickHouse` 连接配置（`ClickHouseConfig` / `ClickHouseConfigBuilder`）。
 //!
 //! 配置来源与优先级：
 //!
@@ -63,7 +63,7 @@ pub const DEFAULT_DATABASE: &str = "default";
 /// 默认 HTTP 端口。
 pub const DEFAULT_HTTP_PORT: u16 = 8123;
 
-/// ClickHouse HTTP 客户端配置。
+/// `ClickHouse` HTTP 客户端配置。
 ///
 /// 所有字段均为 `pub`，可直接用结构体字面量 + `..Default::default()` 构造；
 /// 唯一敏感字段 `password` 的 `Debug` 输出被脱敏，且不从 TOML 反序列化。
@@ -168,6 +168,10 @@ impl ClickHouseConfig {
     ///
     /// 期望结构为 `schema_version = 1` + 扁平字段；`password` 只允许空占位，
     /// 非空值一律拒绝，避免密钥进入版本库。
+    ///
+    /// # Errors
+    ///
+    /// TOML 语法非法、缺少或不支持 `schema_version`、含非空 `password` 或校验失败时返回 [`ClickHouseError::Config`]。
     pub fn from_toml(text: &str) -> ClickHouseResult<Self> {
         let mut root: toml::Table = toml::from_str(text).map_err(|error| {
             ClickHouseError::Config(format!("TOML 解析失败: {}", error.message()))
@@ -202,6 +206,10 @@ impl ClickHouseConfig {
     }
 
     /// 从 TOML 文件读取；语义同 [`ClickHouseConfig::from_toml`]。
+    ///
+    /// # Errors
+    ///
+    /// 文件无法读取或内容未通过 [`ClickHouseConfig::from_toml`] 校验时返回 [`ClickHouseError::Config`]。
     pub fn from_toml_file(path: impl AsRef<Path>) -> ClickHouseResult<Self> {
         let text = std::fs::read_to_string(path.as_ref()).map_err(|error| {
             ClickHouseError::Config(format!(
@@ -275,7 +283,7 @@ mod tests {
         assert_eq!(config.http_port, DEFAULT_HTTP_PORT);
         assert_eq!(config.user, DEFAULT_USER);
         assert_eq!(config.database, DEFAULT_DATABASE);
-        assert!(config.password.is_empty());
+        assert_eq!(config.password, "");
         assert_eq!(config.base_url(), "http://127.0.0.1:8123");
         config.validate().expect("默认配置必须有效");
     }
@@ -303,12 +311,12 @@ auth_in_url = true
         assert!(config.tls);
         assert_eq!(config.user, "writer");
         assert_eq!(config.database, "analytics");
-        assert_eq!(config.timeout, Duration::from_millis(15000));
+        assert_eq!(config.timeout, Duration::from_secs(15));
         assert_eq!(config.connect_timeout, Some(Duration::from_millis(800)));
         assert_eq!(config.acquire_timeout, Duration::from_millis(2500));
         assert_eq!(config.max_in_flight, 32);
         assert!(config.auth_in_url);
-        assert!(config.password.is_empty());
+        assert_eq!(config.password, "");
     }
 
     #[test]
@@ -338,7 +346,7 @@ auth_in_url = true
     #[test]
     fn toml_allows_empty_password_placeholder() {
         let config = toml("schema_version = 1\npassword = \"\"\n").expect("空占位应通过");
-        assert!(config.password.is_empty());
+        assert_eq!(config.password, "");
     }
 
     #[test]

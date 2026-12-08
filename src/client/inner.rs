@@ -81,7 +81,10 @@ impl Inner {
         self.closed.store(true, Ordering::SeqCst);
         let permits = u32::try_from(self.total).unwrap_or(u32::MAX);
         let drain_deadline = self.config.timeout.saturating_mul(2);
-        let all_permits = timeout(drain_deadline, self.sem.clone().acquire_many_owned(permits))
+        let all_permits = timeout(
+            drain_deadline,
+            Arc::clone(&self.sem).acquire_many_owned(permits),
+        )
             .await
             .map_err(|_| {
                 ClickHouseError::Timeout(format!(
@@ -107,7 +110,7 @@ impl Inner {
         self.waiters.fetch_add(1, Ordering::SeqCst);
         let acquired = timeout(
             self.config.acquire_timeout,
-            self.sem.clone().acquire_owned(),
+            Arc::clone(&self.sem).acquire_owned(),
         )
         .await;
         self.waiters.fetch_sub(1, Ordering::SeqCst);

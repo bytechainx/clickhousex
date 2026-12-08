@@ -1,9 +1,9 @@
-//! ClickHouse 协议线格式（wire）无损承载与边界校验原语。
+//! `ClickHouse` 协议线格式（wire）无损承载与边界校验原语。
 //!
 //! 本模块保持零内部依赖（不引入领域或数值类型仓），仅提供：
 //! - [`RawNumericText`]：受检的规范十进制字符串载体，拒绝 `NaN`/`Inf`/科学计数法/空白，
 //!   便于上层消费仓无损转换为定点数（如 `decimalx`）；
-//! - [`validate_date32_bounds`]：拦截超出 ClickHouse `Date32`（`1900-01-01`..=`2299-12-31`）
+//! - [`validate_date32_bounds`]：拦截超出 `ClickHouse` `Date32`（`1900-01-01`..=`2299-12-31`）
 //!   的日期，避免服务端静默钳位；
 //! - [`parse_tab_separated_cells`]：`TabSeparated` 单行拆列，精确区分 `\N`（`None`）
 //!   与空字符串（`Some("")`）。
@@ -13,16 +13,16 @@ use std::str::FromStr;
 
 use crate::error::{ClickHouseError, ClickHouseResult};
 
-/// ClickHouse `Date32` 支持的最小年份（含：`1900-01-01`）。
+/// `ClickHouse` `Date32` 支持的最小年份（含：`1900-01-01`）。
 pub const DATE32_MIN_YEAR: i32 = 1900;
-/// ClickHouse `Date32` 支持的最大年份（含：`2299-12-31`）。
+/// `ClickHouse` `Date32` 支持的最大年份（含：`2299-12-31`）。
 pub const DATE32_MAX_YEAR: i32 = 2299;
 
 /// 受检的规范十进制字符串载体。
 ///
 /// 仅接受形如 `^-?[0-9]+(\.[0-9]+)?$` 的纯 ASCII 十进制字面量，
 /// 明确拒绝 `NaN`、`Inf`、科学计数法（`e`/`E`）、正号前缀、孤立小数点与任何空白字符，
-/// 保证 ClickHouse 精确数值可无损透传给上层消费仓。
+/// 保证 `ClickHouse` 精确数值可无损透传给上层消费仓。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RawNumericText(String);
 
@@ -124,9 +124,9 @@ fn validate_canonical_decimal(raw: &str) -> ClickHouseResult<()> {
     Ok(())
 }
 
-/// 校验日期是否落在 ClickHouse `Date32` 合法边界内（`1900-01-01`..=`2299-12-31`）。
+/// 校验日期是否落在 `ClickHouse` `Date32` 合法边界内（`1900-01-01`..=`2299-12-31`）。
 ///
-/// 同时验证公历月份与当月有效天数（含闰年规则），在写入前阻断 ClickHouse `Date32`
+/// 同时验证公历月份与当月有效天数（含闰年规则），在写入前阻断 `ClickHouse` `Date32`
 /// 的静默越界钳位。
 ///
 /// # Errors
@@ -168,7 +168,7 @@ const fn is_leap_year(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
-/// 解析单行 ClickHouse `TabSeparated` 文本为可空单元格序列。
+/// 解析单行 `ClickHouse` `TabSeparated` 文本为可空单元格序列。
 ///
 /// - 精确区分 SQL NULL 标记 `\N`（映射为 `None`）与空字符串 `""`（映射为 `Some("")`）；
 /// - 若行尾带有 `\n` 或 `\r\n`，先剥离行尾换行符再按 `\t` 分列。

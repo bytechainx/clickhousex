@@ -2,27 +2,28 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 以简化断言"
 )]
 //! TDD 行为契约（特性 002）。
 //!
 //! 逐公开入口的「变异必红、原树必绿」对照：下表每行对应 `src/` 上的一处最小语义变异，
 //! 变异副本上该行标注的红用例必须失败、本工作树上必须通过。变异与复现命令见 PR 描述。
-//!
-//! // TDD-PROBE: ClickHouseConfig::from_env | 变异：from_env 不再读取 ENV_DATABASE | 红=config_from_env_reads_prefixed_env | 绿=config_from_env_reads_prefixed_env
-//! // TDD-PROBE: ClickHouseConfig::from_toml | 变异：from_toml 接受非空 password（去掉拒绝分支） | 红=config_from_toml_rejects_non_empty_password | 绿=config_from_toml_rejects_non_empty_password
-//! // TDD-PROBE: ClickHouseConfig::validate | 变异：max_in_flight 下界由 1 放宽为 0 | 红=config_validate_rejects_boundary_violations | 绿=config_validate_rejects_boundary_violations
-//! // TDD-PROBE: ClickHouseClient::new | 变异：单连接并发额度 CLIENT_PERMITS 由 1 改为 2 | 红=client_new_does_not_connect_and_has_single_permit | 绿=client_new_does_not_connect_and_has_single_permit
-//! // TDD-PROBE: ClickHousePool::connect | 变异：connect 去掉返回前的 ping 冒烟 | 红=pool_connect_pings_before_returning | 绿=pool_connect_pings_before_returning
-//! // TDD-PROBE: ClickHouseClient::ping | 变异：ping 去掉响应体必须为 "1" 的协议校验 | 红=client_ping_requires_protocol_body | 绿=client_ping_requires_protocol_body
-//! // TDD-PROBE: ClickHouseClient::health_check | 变异：health_check 的 healthy 恒为 true | 红=health_check_reports_unreachable_as_unhealthy | 绿=health_check_reports_unreachable_as_unhealthy
-//! // TDD-PROBE: ClickHouseClient::execute | 变异：execute 忽略入参 SQL，改写发送 "SELECT 1" | 红=execute_sends_the_given_sql | 绿=execute_sends_the_given_sql
-//! // TDD-PROBE: ClickHouseClient::query | 变异：query 丢弃响应文本（解析结果恒为空） | 红=query_parses_tab_separated_rows | 绿=query_parses_tab_separated_rows
-//! // TDD-PROBE: ClickHouseClient::insert_batch | 变异：insert_batch 忽略分块选项，整批单请求发送 | 红=insert_batch_chunks_by_rows | 绿=insert_batch_chunks_by_rows
-//! // TDD-PROBE: ClickHouseError::is_retryable | 变异：Timeout 由可重试改为不可重试 | 红=is_retryable_classifies_transient_errors | 绿=is_retryable_classifies_transient_errors
-//! // TDD-PROBE: ClickHouseClient::query_with_format | 变异：不追加 FORMAT 子句，按 TabSeparated 返回 | 红=query_with_format_appends_format_clause | 绿=query_with_format_appends_format_clause
-//! // TDD-PROBE: ClickHouseClient::query_json_each_row | 变异：跳过行解析恒返回空 Vec | 红=query_json_each_row_parses_lines | 绿=query_json_each_row_parses_lines
-//! // TDD-PROBE: ClickHouseClient::for_each_page | 变异：忽略 page_size/max_pages，单请求取全量 | 红=for_each_page_walks_offsets_until_short_page | 绿=for_each_page_walks_offsets_until_short_page
+
+// TDD-PROBE: ClickHouseConfig::from_env | 变异：from_env 不再读取 ENV_DATABASE | 红=config_from_env_reads_prefixed_env | 绿=config_from_env_reads_prefixed_env
+// TDD-PROBE: ClickHouseConfig::from_toml | 变异：from_toml 接受非空 password（去掉拒绝分支） | 红=config_from_toml_rejects_non_empty_password | 绿=config_from_toml_rejects_non_empty_password
+// TDD-PROBE: ClickHouseConfig::validate | 变异：max_in_flight 下界由 1 放宽为 0 | 红=config_validate_rejects_boundary_violations | 绿=config_validate_rejects_boundary_violations
+// TDD-PROBE: ClickHouseClient::new | 变异：单连接并发额度 CLIENT_PERMITS 由 1 改为 2 | 红=client_new_does_not_connect_and_has_single_permit | 绿=client_new_does_not_connect_and_has_single_permit
+// TDD-PROBE: ClickHousePool::connect | 变异：connect 去掉返回前的 ping 冒烟 | 红=pool_connect_pings_before_returning | 绿=pool_connect_pings_before_returning
+// TDD-PROBE: ClickHouseClient::ping | 变异：ping 去掉响应体必须为 "1" 的协议校验 | 红=client_ping_requires_protocol_body | 绿=client_ping_requires_protocol_body
+// TDD-PROBE: ClickHouseClient::health_check | 变异：health_check 的 healthy 恒为 true | 红=health_check_reports_unreachable_as_unhealthy | 绿=health_check_reports_unreachable_as_unhealthy
+// TDD-PROBE: ClickHouseClient::execute | 变异：execute 忽略入参 SQL，改写发送 "SELECT 1" | 红=execute_sends_the_given_sql | 绿=execute_sends_the_given_sql
+// TDD-PROBE: ClickHouseClient::query | 变异：query 丢弃响应文本（解析结果恒为空） | 红=query_parses_tab_separated_rows | 绿=query_parses_tab_separated_rows
+// TDD-PROBE: ClickHouseClient::insert_batch | 变异：insert_batch 忽略分块选项，整批单请求发送 | 红=insert_batch_chunks_by_rows | 绿=insert_batch_chunks_by_rows
+// TDD-PROBE: ClickHouseError::is_retryable | 变异：Timeout 由可重试改为不可重试 | 红=is_retryable_classifies_transient_errors | 绿=is_retryable_classifies_transient_errors
+// TDD-PROBE: ClickHouseClient::query_with_format | 变异：不追加 FORMAT 子句，按 TabSeparated 返回 | 红=query_with_format_appends_format_clause | 绿=query_with_format_appends_format_clause
+// TDD-PROBE: ClickHouseClient::query_json_each_row | 变异：跳过行解析恒返回空 Vec | 红=query_json_each_row_parses_lines | 绿=query_json_each_row_parses_lines
+// TDD-PROBE: ClickHouseClient::for_each_page | 变异：忽略 page_size/max_pages，单请求取全量 | 红=for_each_page_walks_offsets_until_short_page | 绿=for_each_page_walks_offsets_until_short_page
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -155,7 +156,7 @@ async fn collect_requests(server: tokio::task::JoinHandle<Vec<String>>) -> Vec<S
 fn config_from_env_reads_prefixed_env() {
     let guard = ENV_LOCK
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_env();
     std::env::set_var(ENV_HOST, "127.0.0.2");
     std::env::set_var(ENV_HTTP_PORT, "9440");
@@ -169,7 +170,7 @@ fn config_from_env_reads_prefixed_env() {
         config.http_port,
         config.user.clone(),
         config.database.clone(),
-        config.password.clone(),
+        config.password,
     );
 
     clear_env();
@@ -413,7 +414,7 @@ async fn query_with_format_appends_format_clause() {
     );
 }
 
-/// 入口 13：`ClickHouseClient::query_json_each_row` 必须逐行解析 JSONEachRow 响应。
+/// 入口 13：`ClickHouseClient::query_json_each_row` 必须逐行解析 `JSONEachRow` 响应。
 #[tokio::test]
 async fn query_json_each_row_parses_lines() {
     let (port, server) = spawn_mock(vec![MockResponse::ok(
@@ -446,13 +447,13 @@ async fn for_each_page_walks_offsets_until_short_page() {
     let client = ClickHouseClient::new(local_config(port, 4)).expect("构造客户端");
 
     let seen = std::sync::Arc::new(Mutex::new(Vec::<Vec<Vec<String>>>::new()));
-    let seen_cb = seen.clone();
+    let seen_cb = std::sync::Arc::clone(&seen);
     client
         .for_each_page(
             "SELECT id, name FROM demo ORDER BY id",
             BatchReadOptions::default().page_size(2),
             move |page| {
-                let seen_cb = seen_cb.clone();
+                let seen_cb = std::sync::Arc::clone(&seen_cb);
                 async move {
                     seen_cb.lock().expect("锁中毒").push(page);
                     Ok(())

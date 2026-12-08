@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 以简化断言"
 )]
 //! live 真连服：ClickHouse HTTP（默认 8123）。
 //!
@@ -59,7 +60,7 @@ async fn live_clickhouse_roundtrip() {
         health.version.as_deref().is_some_and(|v| !v.is_empty()),
         "health_check 应返回服务端版本: {health:?}"
     );
-    assert!(health.latency_ms < Duration::from_secs(10).as_millis() as u64);
+    assert!(u128::from(health.latency_ms) < Duration::from_secs(10).as_millis());
 
     // 数据面往返：唯一化表名，建表 → 批量写 → 查询 → 删表。
     let table = unique_table("infra_draft_ch");
