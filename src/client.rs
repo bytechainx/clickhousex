@@ -25,180 +25,28 @@ const CLIENT_PERMITS: usize = 1;
 /// SQL 标识符最大长度。
 const MAX_IDENT_LEN: usize = 192;
 
-/// 批量插入选项。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BatchInsertOptions {
-    /// 每个 HTTP 请求最大行数（0 会被抬升为 1）。
-    pub max_rows_per_chunk: usize,
-    /// 每个 HTTP 请求最大字节数（0 表示不限制；单行超限时仍单独成块）。
-    pub max_bytes_per_chunk: usize,
-    /// 单次 [`ClickHousePool::insert_batch`] 允许的最大总行数（0 表示不限制）。
-    pub batch_size: usize,
-    /// 白名单内的 `ClickHouse` HTTP 查询参数设置（请求发起前校验并附加到 URL）。
-    pub http_settings: BTreeMap<String, String>,
-}
+mod codec;
+mod inner;
+mod options;
+mod transport;
 
-impl Default for BatchInsertOptions {
-    fn default() -> Self {
-        Self {
-            max_rows_per_chunk: 1000,
-            max_bytes_per_chunk: 0,
-            batch_size: 0,
-            http_settings: BTreeMap::new(),
-        }
-    }
-}
+pub use codec::{
+    build_query_url, build_query_url_with_settings, chunk_ranges, parse_json_each_row,
+    parse_tab_separated_rows,
+};
+pub use options::{
+    BatchInsertOptions, BatchReadOptions, ClickHouseHealth, ClickHousePoolStats, OutputFormat,
+    QueryOptions,
+};
 
-impl BatchInsertOptions {
-    /// 设置每个 HTTP 请求的最大行数。
-    #[must_use]
-    pub fn max_rows_per_chunk(mut self, max_rows_per_chunk: usize) -> Self {
-        self.max_rows_per_chunk = max_rows_per_chunk;
-        self
-    }
+use transport::{
+    encode_rows, join_lines, normalize_page_sql, split_by_bytes, sql_with_format,
+    validate_http_settings, validate_ident, validate_params,
+};
 
-    /// 设置每个 HTTP 请求的最大字节数（0 表示不限制）。
-    #[must_use]
-    pub fn max_bytes_per_chunk(mut self, max_bytes_per_chunk: usize) -> Self {
-        self.max_bytes_per_chunk = max_bytes_per_chunk;
-        self
-    }
-
-    /// 设置单次批量插入允许的最大总行数（0 表示不限制）。
-    #[must_use]
-    pub fn batch_size(mut self, batch_size: usize) -> Self {
-        self.batch_size = batch_size;
-        self
-    }
-
-    /// 追加一项白名单内的 `ClickHouse` HTTP 查询设置（请求发起前校验）。
-    #[must_use]
-    pub fn with_http_setting(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
-        self.http_settings.insert(key.into(), value.into());
-        self
-    }
-}
-
-/// 查询与语句执行选项（承载白名单 `ClickHouse` HTTP 查询参数设置）。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct QueryOptions {
-    /// 白名单内的 `ClickHouse` HTTP 查询参数设置（请求发起前校验并附加到 URL）。
-    pub http_settings: BTreeMap<String, String>,
-}
-
-impl QueryOptions {
-    /// 追加一项白名单内的 `ClickHouse` HTTP 查询设置（请求发起前校验）。
-    #[must_use]
-    pub fn with_http_setting(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
-        self.http_settings.insert(key.into(), value.into());
-        self
-    }
-}
-
-/// 查询结果输出格式（对应 `ClickHouse` `FORMAT` 子句）。
-///
-/// 只覆盖行式文本协议族；二进制 `Native` 等格式不在本枚举范围内。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-#[non_exhaustive]
-pub enum OutputFormat {
-    /// `TabSeparated`：制表符分隔，`query` 系列方法的现有行为。
-    #[default]
-    TabSeparated,
-    /// `JSONEachRow`：每行一个 JSON object。
-    JsonEachRow,
-    /// `JSONCompact`：紧凑 JSON 数组（含列名行）。
-    JsonCompact,
-    /// `JSONCompactEachRowWithNames`：每行一个 JSON object，键为列名。
-    JsonCompactEachRowWithNames,
-    /// `CSV`：逗号分隔。
-    Csv,
-    /// `CSVWithNames`：首行列名的逗号分隔。
-    CsvWithNames,
-}
-
-impl OutputFormat {
-    /// `ClickHouse` `FORMAT` 子句使用的格式名。
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::TabSeparated => "TabSeparated",
-            Self::JsonEachRow => "JSONEachRow",
-            Self::JsonCompact => "JSONCompact",
-            Self::JsonCompactEachRowWithNames => "JSONCompactEachRowWithNames",
-            Self::Csv => "CSV",
-            Self::CsvWithNames => "CSVWithNames",
-        }
-    }
-}
-
-/// 分页读选项。
-///
-/// 每页通过一次独立 HTTP 请求获取，调用方逐页消费，单页内存占用有界；
-/// 不同页之间不共享事务快照，并发写入可能导致页间数据漂移——需要稳定快照时
-/// 应在 SQL 内使用 `ORDER BY` 并接受「分页期间数据变化」的语义，或改用
-/// `FINAL` / 时间分区等服务端一致性手段（本 crate 不做快照保证）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BatchReadOptions {
-    /// 每页最大行数（0 会被抬升为 1）。
-    pub page_size: usize,
-    /// 最大页数（0 表示不限；达到上限后正常返回 `Ok(())`）。
-    pub max_pages: usize,
-}
-
-impl Default for BatchReadOptions {
-    fn default() -> Self {
-        Self {
-            page_size: 1000,
-            max_pages: 0,
-        }
-    }
-}
-
-impl BatchReadOptions {
-    /// 设置每页最大行数。
-    #[must_use]
-    pub fn page_size(mut self, page_size: usize) -> Self {
-        self.page_size = page_size;
-        self
-    }
-
-    /// 设置最大页数（0 表示不限）。
-    #[must_use]
-    pub fn max_pages(mut self, max_pages: usize) -> Self {
-        self.max_pages = max_pages;
-        self
-    }
-}
-
-/// 连接池 / 客户端运行时快照。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClickHousePoolStats {
-    /// 并发额度上限（连接池为 `max_in_flight`，单连接客户端为 1）。
-    pub total: usize,
-    /// 当前可立即使用的额度。
-    pub open: usize,
-    /// 正在执行的请求数。
-    pub in_flight: usize,
-    /// 正在等待额度的请求数。
-    pub waiters: usize,
-    /// 累计成功完成的请求数。
-    pub ok: u64,
-    /// 累计失败的请求数。
-    pub error: u64,
-    /// 是否已关闭。
-    pub closed: bool,
-}
-
-/// 健康检查结果。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClickHouseHealth {
-    /// `SELECT 1` 是否成功。
-    pub healthy: bool,
-    /// 服务端版本（`SELECT version()`；失败时为 `None`）。
-    pub version: Option<String>,
-    /// `SELECT 1` 往返耗时（毫秒）。
-    pub latency_ms: u64,
-}
+// 仅测试段使用（`mtLS` 与 HTTP 错误映射的用例）。
+#[cfg(test)]
+use transport::{build_http_client, map_http_error};
 
 /// 单连接 `ClickHouse` HTTP 客户端。
 ///
@@ -685,125 +533,6 @@ struct Inner {
     error: AtomicU64,
     closed: AtomicBool,
 }
-
-/// 解析 `ClickHouse` 默认 `TabSeparated` 文本为行列。
-///
-/// 跳过空行；按 tab 分列。纯函数。
-///
-/// # Examples
-///
-/// ```
-/// use clickhousex::parse_tab_separated_rows;
-///
-/// let rows = parse_tab_separated_rows("id\tname\n1\tfoo\n\n");
-/// assert_eq!(
-///     rows,
-///     vec![
-///         vec!["id".to_owned(), "name".to_owned()],
-///         vec!["1".to_owned(), "foo".to_owned()],
-///     ]
-/// );
-/// ```
-#[must_use]
-pub fn parse_tab_separated_rows(text: &str) -> Vec<Vec<String>> {
-    let mut rows = Vec::new();
-    for line in text.lines() {
-        if line.is_empty() {
-            continue;
-        }
-        rows.push(line.split('\t').map(str::to_owned).collect());
-    }
-    rows
-}
-
-/// 解析 `ClickHouse` `JSONEachRow` 响应为 JSON 值列表。
-///
-/// 跳过空行；任一行不是合法 JSON 时返回 [`ClickHouseError::Serialization`]，
-/// 错误消息不回显响应正文。纯函数。
-///
-/// # Errors
-///
-/// 任一非空行 JSON 解析失败时返回 [`ClickHouseError::Serialization`]。
-pub fn parse_json_each_row(text: &str) -> ClickHouseResult<Vec<Value>> {
-    let mut rows = Vec::new();
-    for line in text.lines() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        rows.push(serde_json::from_str(line).map_err(|_| {
-            ClickHouseError::Serialization(
-                "JSONEachRow 响应行解析失败（响应正文已省略）".to_owned(),
-            )
-        })?);
-    }
-    Ok(rows)
-}
-
-/// 计算分块范围：`(start, end)` 半开区间。
-///
-/// `max_per_chunk` 为 0 时抬升为 1；`total` 为 0 时返回空。纯函数。
-#[must_use]
-pub fn chunk_ranges(total: usize, max_per_chunk: usize) -> Vec<(usize, usize)> {
-    if total == 0 {
-        return Vec::new();
-    }
-    let size = max_per_chunk.max(1);
-    let mut ranges = Vec::new();
-    let mut start = 0;
-    while start < total {
-        let end = (start + size).min(total);
-        ranges.push((start, end));
-        start = end;
-    }
-    ranges
-}
-
-/// 构造查询 URL（纯函数，不含网络 IO）。
-///
-/// 始终附带 `database` 查询参数；当 [`ClickHouseConfig::auth_in_url`] 为 `true`
-/// 时附带 `user` / `password`；`params` 以 `param_<name>` 追加。
-///
-/// # Errors
-///
-/// 配置的 host/port 无法构成合法 URL，或参数名非法时返回
-/// [`ClickHouseError::Config`] / [`ClickHouseError::Invalid`]。
-pub fn build_query_url(
-    config: &ClickHouseConfig,
-    params: &[(&str, &str)],
-) -> ClickHouseResult<String> {
-    validate_params(params)?;
-    let empty = BTreeMap::new();
-    Ok(build_url(config, params, &empty)?.to_string())
-}
-
-/// 构造带白名单 HTTP 查询设置的请求 URL（纯函数，不含网络 IO）。
-///
-/// 在 [`build_query_url`] 基础上校验并附加白名单 HTTP 设置项到查询参数。
-///
-/// # Errors
-///
-/// 配置非法、参数名非法、设置键不在安全白名单内或值含控制字符时返回
-/// [`ClickHouseError::Config`] / [`ClickHouseError::Invalid`]。
-pub fn build_query_url_with_settings(
-    config: &ClickHouseConfig,
-    params: &[(&str, &str)],
-    settings: &BTreeMap<String, String>,
-) -> ClickHouseResult<String> {
-    validate_params(params)?;
-    Ok(build_url(config, params, settings)?.to_string())
-}
-
-mod inner;
-mod transport;
-
-use transport::{
-    build_url, encode_rows, join_lines, normalize_page_sql, split_by_bytes, sql_with_format,
-    validate_http_settings, validate_ident, validate_params,
-};
-
-// 仅测试段使用（`mtLS` 与 HTTP 错误映射的用例）。
-#[cfg(test)]
-use transport::{build_http_client, map_http_error};
 
 #[cfg(test)]
 mod tests {
