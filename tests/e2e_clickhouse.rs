@@ -19,10 +19,13 @@
 //!
 //! 凭据只从环境变量 `FOUNDATIONX_CLICKHOUSEX_*` 读取，不硬编码；表名唯一化并在收尾删除并断言删除生效。
 //!
-//! ```text
-//! set -a; source /home/zone/workspace/sre/secrets/env/clickhousex.env; set +a
-//! cd /home/workspace/bytechainx/clickhousex
-//! CARGO_TARGET_DIR=/home/workspace/bytechainx/.cargo/target \
+//! 在 clickhousex 检出目录运行。
+//!
+//! ```bash
+//! clickhousex_exports="$(/home/zone/.nvm/versions/node/v22.23.2/bin/node \
+//!   /home/workspace/bytechainx/scripts/lib/config-file.mjs \
+//!   --shell-export /home/workspace/bytechainx/.config/clickhousex.toml)" &&
+//!   eval "$clickhousex_exports" &&
 //!   cargo test --test e2e_clickhouse -- --ignored --test-threads=1
 //! ```
 
@@ -638,7 +641,7 @@ fn phase_config_plane() -> ClickHouseConfig {
     let expected_base_url = format!("{expected_scheme}://{expected_host}:{expected_port}");
 
     let env_config = ClickHouseConfig::from_env()
-        .expect("必须能读取 FOUNDATIONX_CLICKHOUSEX_*：请先 source clickhousex.env");
+        .expect("必须能读取 FOUNDATIONX_CLICKHOUSEX_*。请按本文件顶部示例用 --shell-export 注入 /home/workspace/bytechainx/.config/clickhousex.toml");
     hit("fn", "ClickHouseConfig::from_env");
     hit("type", "ClickHouseConfig");
     assert_eq!(env_config.host, expected_host, "env 主机必须被读到");

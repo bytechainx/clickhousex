@@ -10,12 +10,13 @@
 //! 全部用例 `#[ignore]`，默认不参与 CI；凭据**只**从环境变量
 //! `FOUNDATIONX_CLICKHOUSEX_*` 读取，不硬编码。
 //!
-//! 运行方式见 `scripts/live/README.md`：
+//! 在 clickhousex 检出目录运行。
 //!
-//! ```text
-//! set -a; source /home/workspace/sre/secrets/env/clickhousex.env; set +a
-//! cd /home/workspace/bytechainx/clickhousex
-//! CARGO_TARGET_DIR=/home/workspace/bytechainx/.cargo/target \
+//! ```bash
+//! clickhousex_exports="$(/home/zone/.nvm/versions/node/v22.23.2/bin/node \
+//!   /home/workspace/bytechainx/scripts/lib/config-file.mjs \
+//!   --shell-export /home/workspace/bytechainx/.config/clickhousex.toml)" &&
+//!   eval "$clickhousex_exports" &&
 //!   cargo test --test live_clickhouse -- --ignored --test-threads=1
 //! ```
 
@@ -39,7 +40,7 @@ fn unique_table(prefix: &str) -> String {
 async fn live_clickhouse_roundtrip() {
     // 配置只来自环境变量；缺失或非法时给出可操作的提示，不打印任何取值。
     let config = ClickHouseConfig::from_env()
-        .expect("必须能从 FOUNDATIONX_CLICKHOUSEX_* 读取配置：请先 source clickhousex.env");
+        .expect("必须能读取 FOUNDATIONX_CLICKHOUSEX_*。请按本文件顶部示例用 --shell-export 注入 /home/workspace/bytechainx/.config/clickhousex.toml");
     let database = config.database.clone();
     let endpoint = config.base_url();
 
