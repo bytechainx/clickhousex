@@ -6,6 +6,18 @@
 本仓库代码自 `xhyper.rs` 的 `crates/platform/drivers/clickhouse` 抽取而来（抽取时点为 `0.4.6`）。
 该工程内的版本线不在本文件中延续，本仓库从 `0.1.0` 重新起算。
 
+## [0.2.1] - 2026-12-24
+
+### 新增
+
+- 支持白名单 HTTP settings，并澄清裸表名契约（`71012bc`）。
+- wire 层启用 `arbitrary_precision`、约束 decimal settings，并增加 wire 原语（`c3201ce`）。
+
+### 维护
+
+- 拆分客户端实现及 options / codec 子模块（`ea0a00e`、`01a762f`）。
+- E2E 移除 loopback 与明文连接硬编码，更新 live / E2E 配置注入文档，并对齐 lint 与 CI（`447cde7`、`2799de4`、`88cd102`）。
+
 ## [0.2.0] - 2026-12-04
 
 ### 新增

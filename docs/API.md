@@ -1,6 +1,6 @@
 # clickhousex 公开 API
 
-**版本 / 角色**：`clickhousex 0.2.0` · ClickHouse HTTP 客户端适配器（连接池 + 背压 + 批量写入 + 健康检查）
+**版本 / 角色**：`clickhousex 0.2.1` · ClickHouse HTTP 客户端适配器（连接池 + 背压 + 批量写入 + 健康检查）
 
 ## 公开消费面
 
