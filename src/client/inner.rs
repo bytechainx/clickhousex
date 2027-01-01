@@ -52,11 +52,7 @@ impl Inner {
         ClickHousePoolStats {
             total: self.total,
             // 已关闭时不再对外提供任何额度。
-            open: if closed {
-                0
-            } else {
-                self.sem.available_permits()
-            },
+            open: if closed { 0 } else { self.sem.available_permits() },
             in_flight: self.in_flight.load(Ordering::Relaxed),
             waiters: self.waiters.load(Ordering::Relaxed),
             ok: self.ok.load(Ordering::Relaxed),
@@ -108,11 +104,8 @@ impl Inner {
     async fn acquire(&self) -> ClickHouseResult<OwnedSemaphorePermit> {
         self.ensure_open()?;
         self.waiters.fetch_add(1, Ordering::SeqCst);
-        let acquired = timeout(
-            self.config.acquire_timeout,
-            Arc::clone(&self.sem).acquire_owned(),
-        )
-        .await;
+        let acquired =
+            timeout(self.config.acquire_timeout, Arc::clone(&self.sem).acquire_owned()).await;
         self.waiters.fetch_sub(1, Ordering::SeqCst);
         match acquired {
             Ok(Ok(permit)) => {
@@ -155,11 +148,7 @@ impl Inner {
         } else {
             None
         };
-        ClickHouseHealth {
-            healthy,
-            version,
-            latency_ms,
-        }
+        ClickHouseHealth { healthy, version, latency_ms }
     }
 
     /// 发送一次请求并统计成功/失败。
@@ -172,9 +161,7 @@ impl Inner {
     ) -> ClickHouseResult<String> {
         let _permit = self.acquire().await?;
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let outcome = self
-            .post_query_inner(sql, body_suffix, params, settings)
-            .await;
+        let outcome = self.post_query_inner(sql, body_suffix, params, settings).await;
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         if outcome.is_ok() {
             self.ok.fetch_add(1, Ordering::Relaxed);

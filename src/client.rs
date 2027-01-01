@@ -69,9 +69,7 @@ impl ClickHouseClient {
     ///
     /// 配置未通过校验、TLS 证书文件无法读取或 HTTP 客户端构建失败时返回 [`ClickHouseError::Config`]。
     pub fn new(config: ClickHouseConfig) -> ClickHouseResult<Self> {
-        Ok(Self {
-            inner: Arc::new(Inner::new(config, CLIENT_PERMITS)?),
-        })
+        Ok(Self { inner: Arc::new(Inner::new(config, CLIENT_PERMITS)?) })
     }
 }
 
@@ -85,14 +83,11 @@ impl ClickHousePool {
         let permits = config.max_in_flight;
         let build_config = config.clone();
         // 构造过程会同步读取 PEM 文件，放到阻塞线程池避免卡住异步运行时。
-        let inner = tokio::task::spawn_blocking(move || Inner::new(build_config, permits))
-            .await
-            .map_err(|error| {
-                ClickHouseError::Connection(format!("HTTP 客户端构建任务失败: {error}"))
-            })??;
-        let pool = Self {
-            inner: Arc::new(inner),
-        };
+        let inner =
+            tokio::task::spawn_blocking(move || Inner::new(build_config, permits)).await.map_err(
+                |error| ClickHouseError::Connection(format!("HTTP 客户端构建任务失败: {error}")),
+            )??;
+        let pool = Self { inner: Arc::new(inner) };
         pool.ping().await?;
         Ok(pool)
     }
@@ -150,10 +145,7 @@ macro_rules! impl_connection_api {
                 options: &QueryOptions,
             ) -> ClickHouseResult<()> {
                 validate_http_settings(&options.http_settings)?;
-                let _ = self
-                    .inner
-                    .post_query(sql, None, &[], &options.http_settings)
-                    .await?;
+                let _ = self.inner.post_query(sql, None, &[], &options.http_settings).await?;
                 Ok(())
             }
 
@@ -220,10 +212,7 @@ macro_rules! impl_connection_api {
             ) -> ClickHouseResult<Vec<Vec<String>>> {
                 validate_params(params)?;
                 validate_http_settings(&options.http_settings)?;
-                let text = self
-                    .inner
-                    .post_query_read(sql, params, &options.http_settings)
-                    .await?;
+                let text = self.inner.post_query_read(sql, params, &options.http_settings).await?;
                 Ok(parse_tab_separated_rows(&text))
             }
 
@@ -282,10 +271,8 @@ macro_rules! impl_connection_api {
                 format: OutputFormat,
             ) -> ClickHouseResult<String> {
                 let empty = BTreeMap::new();
-                let text = self
-                    .inner
-                    .post_query_read(&sql_with_format(sql, format)?, &[], &empty)
-                    .await?;
+                let text =
+                    self.inner.post_query_read(&sql_with_format(sql, format)?, &[], &empty).await?;
                 Ok(text)
             }
 
@@ -321,9 +308,7 @@ macro_rules! impl_connection_api {
             ///
             /// `sql` 为空、查询执行失败或响应行 JSON 解析失败时返回对应 [`ClickHouseError`]。
             pub async fn query_json_each_row(&self, sql: &str) -> ClickHouseResult<Vec<Value>> {
-                let text = self
-                    .query_with_format(sql, OutputFormat::JsonEachRow)
-                    .await?;
+                let text = self.query_with_format(sql, OutputFormat::JsonEachRow).await?;
                 parse_json_each_row(&text)
             }
 
@@ -425,18 +410,14 @@ impl_connection_api!(ClickHousePool);
 impl std::fmt::Debug for ClickHouseClient {
     /// 只打印句柄名与统计快照（不含配置与凭据）。
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ClickHouseClient")
-            .field("stats", &self.inner.stats())
-            .finish()
+        f.debug_struct("ClickHouseClient").field("stats", &self.inner.stats()).finish()
     }
 }
 
 impl std::fmt::Debug for ClickHousePool {
     /// 只打印句柄名与统计快照（不含配置与凭据）。
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ClickHousePool")
-            .field("stats", &self.inner.stats())
-            .finish()
+        f.debug_struct("ClickHousePool").field("stats", &self.inner.stats()).finish()
     }
 }
 

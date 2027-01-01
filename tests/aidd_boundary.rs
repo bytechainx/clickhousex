@@ -109,20 +109,14 @@ async fn query_param_name_boundaries() {
             .query_with_params("SELECT {v:UInt64}", &[(bad, "1")])
             .await
             .expect_err("非法参数名必须拒绝");
-        assert!(
-            matches!(error, ClickHouseError::Invalid(_)),
-            "{bad}: {error:?}"
-        );
+        assert!(matches!(error, ClickHouseError::Invalid(_)), "{bad}: {error:?}");
     }
 
     let error = client
         .query_with_params("SELECT {v:UInt64}", &[("_id1", "1")])
         .await
         .expect_err("不可达端点必须报错");
-    assert!(
-        !matches!(error, ClickHouseError::Invalid(_)),
-        "下划线开头应通过校验，实际 {error:?}"
-    );
+    assert!(!matches!(error, ClickHouseError::Invalid(_)), "下划线开头应通过校验，实际 {error:?}");
 }
 
 /// 边界：`TabSeparated` 的尾随空列、CRLF 行尾与纯空行。

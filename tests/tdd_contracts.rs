@@ -40,14 +40,9 @@ static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 /// 清空本 crate 关心的环境变量，使判定不受宿主机环境影响。
 fn clear_env() {
-    for name in [
-        ENV_HOST,
-        ENV_HTTP_PORT,
-        clickhousex::ENV_PORT,
-        ENV_USER,
-        ENV_PASSWORD,
-        ENV_DATABASE,
-    ] {
+    for name in
+        [ENV_HOST, ENV_HTTP_PORT, clickhousex::ENV_PORT, ENV_USER, ENV_PASSWORD, ENV_DATABASE]
+    {
         std::env::remove_var(name);
     }
 }
@@ -78,19 +73,13 @@ struct MockResponse {
 
 impl MockResponse {
     fn ok(body: impl Into<String>) -> Self {
-        Self {
-            status: 200,
-            reason: "OK",
-            body: body.into(),
-        }
+        Self { status: 200, reason: "OK", body: body.into() }
     }
 }
 
 /// 起一个接收 `responses.len()` 次请求的本地一次性 HTTP 服务。
 async fn spawn_mock(responses: Vec<MockResponse>) -> (u16, tokio::task::JoinHandle<Vec<String>>) {
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .expect("绑定临时端口");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("绑定临时端口");
     let port = listener.local_addr().expect("读取临时端口").port();
     let handle = tokio::spawn(async move {
         let mut received = Vec::new();
@@ -154,9 +143,7 @@ async fn collect_requests(server: tokio::task::JoinHandle<Vec<String>>) -> Vec<S
 /// 入口 1：`ClickHouseConfig::from_env` 读取契约前缀并做默认值兜底。
 #[test]
 fn config_from_env_reads_prefixed_env() {
-    let guard = ENV_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let guard = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_env();
     std::env::set_var(ENV_HOST, "127.0.0.2");
     std::env::set_var(ENV_HTTP_PORT, "9440");
@@ -191,10 +178,7 @@ fn config_from_toml_rejects_non_empty_password() {
     )
     .expect_err("TOML 中的非空 password 必须拒绝");
     assert!(error.to_string().contains("password"));
-    assert!(
-        !error.to_string().contains("hunter2"),
-        "错误不得回显 password"
-    );
+    assert!(!error.to_string().contains("hunter2"), "错误不得回显 password");
 
     let parsed = ClickHouseConfig::from_toml("schema_version = 1\nhost = \"127.0.0.1\"\n")
         .expect("扁平字段应可解析");
@@ -204,30 +188,17 @@ fn config_from_toml_rejects_non_empty_password() {
 /// 入口 3：`ClickHouseConfig::validate` 在建立连接前 fail-fast。
 #[test]
 fn config_validate_rejects_boundary_violations() {
-    let zero_in_flight = ClickHouseConfig {
-        max_in_flight: 0,
-        ..Default::default()
-    };
+    let zero_in_flight = ClickHouseConfig { max_in_flight: 0, ..Default::default() };
     assert!(zero_in_flight.validate().is_err(), "0 并发必须拒绝");
 
-    let zero_timeout = ClickHouseConfig {
-        timeout: Duration::ZERO,
-        ..Default::default()
-    };
+    let zero_timeout = ClickHouseConfig { timeout: Duration::ZERO, ..Default::default() };
     assert!(zero_timeout.validate().is_err(), "0 超时必须拒绝");
 
-    let remote_plain_http = ClickHouseConfig {
-        host: "clickhouse.example.com".into(),
-        ..Default::default()
-    };
-    assert!(
-        remote_plain_http.validate().is_err(),
-        "远程明文 HTTP 必须 fail-closed"
-    );
+    let remote_plain_http =
+        ClickHouseConfig { host: "clickhouse.example.com".into(), ..Default::default() };
+    assert!(remote_plain_http.validate().is_err(), "远程明文 HTTP 必须 fail-closed");
 
-    ClickHouseConfig::default()
-        .validate()
-        .expect("默认（loopback 明文）配置必须有效");
+    ClickHouseConfig::default().validate().expect("默认（loopback 明文）配置必须有效");
 }
 
 /// 入口 4：`ClickHouseClient::new` 同步构造、不联网、并发额度恒为 1。
@@ -247,9 +218,7 @@ fn client_new_does_not_connect_and_has_single_permit() {
 #[tokio::test]
 async fn pool_connect_pings_before_returning() {
     let (port, server) = spawn_mock(vec![MockResponse::ok("1\n")]).await;
-    let pool = ClickHousePool::connect(local_config(port, 4))
-        .await
-        .expect("连接池必须建成");
+    let pool = ClickHousePool::connect(local_config(port, 4)).await.expect("连接池必须建成");
 
     let stats = pool.stats();
     assert_eq!(stats.total, 4, "并发额度来自 max_in_flight");
@@ -299,10 +268,7 @@ async fn execute_sends_the_given_sql() {
     let (port, server) = spawn_mock(vec![MockResponse::ok("")]).await;
     let client = ClickHouseClient::new(local_config(port, 1)).expect("构造客户端");
 
-    client
-        .execute("CREATE TABLE demo (id UInt64) ENGINE = Memory")
-        .await
-        .expect("DDL 必须成功");
+    client.execute("CREATE TABLE demo (id UInt64) ENGINE = Memory").await.expect("DDL 必须成功");
 
     let requests = collect_requests(server).await;
     assert_eq!(requests.len(), 1);
@@ -320,17 +286,11 @@ async fn query_parses_tab_separated_rows() {
     let (port, server) = spawn_mock(vec![MockResponse::ok("1\talpha\n2\tbeta\n")]).await;
     let client = ClickHouseClient::new(local_config(port, 1)).expect("构造客户端");
 
-    let rows = client
-        .query("SELECT id, name FROM demo")
-        .await
-        .expect("查询必须成功");
+    let rows = client.query("SELECT id, name FROM demo").await.expect("查询必须成功");
 
     assert_eq!(
         rows,
-        vec![
-            vec!["1".to_owned(), "alpha".to_owned()],
-            vec!["2".to_owned(), "beta".to_owned()],
-        ]
+        vec![vec!["1".to_owned(), "alpha".to_owned()], vec!["2".to_owned(), "beta".to_owned()],]
     );
     let requests = collect_requests(server).await;
     assert!(requests[0].contains("SELECT id, name FROM demo"));
@@ -339,23 +299,14 @@ async fn query_parses_tab_separated_rows() {
 /// 入口 10：`ClickHouseClient::insert_batch` 按 `max_rows_per_chunk` 分块独立请求。
 #[tokio::test]
 async fn insert_batch_chunks_by_rows() {
-    let (port, server) = spawn_mock(vec![
-        MockResponse::ok(""),
-        MockResponse::ok(""),
-        MockResponse::ok(""),
-    ])
-    .await;
+    let (port, server) =
+        spawn_mock(vec![MockResponse::ok(""), MockResponse::ok(""), MockResponse::ok("")]).await;
     let client = ClickHouseClient::new(local_config(port, 1)).expect("构造客户端");
-    let rows: Vec<serde_json::Value> = (0..5)
-        .map(|index| serde_json::json!({ "id": index }))
-        .collect();
+    let rows: Vec<serde_json::Value> =
+        (0..5).map(|index| serde_json::json!({ "id": index })).collect();
 
     client
-        .insert_batch(
-            "demo",
-            &rows,
-            BatchInsertOptions::default().max_rows_per_chunk(2),
-        )
+        .insert_batch("demo", &rows, BatchInsertOptions::default().max_rows_per_chunk(2))
         .await
         .expect("分块写入必须成功");
 
@@ -408,10 +359,7 @@ async fn query_with_format_appends_format_clause() {
         "request={}",
         requests[0]
     );
-    assert!(
-        !requests[0].contains("demo; FORMAT"),
-        "分号必须被规范化剥掉"
-    );
+    assert!(!requests[0].contains("demo; FORMAT"), "分号必须被规范化剥掉");
 }
 
 /// 入口 13：`ClickHouseClient::query_json_each_row` 必须逐行解析 `JSONEachRow` 响应。

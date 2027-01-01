@@ -91,15 +91,11 @@ impl TryFrom<String> for RawNumericText {
 /// 校验字符串是否为规范十进制字面量（`^-?[0-9]+(\.[0-9]+)?$`）。
 fn validate_canonical_decimal(raw: &str) -> ClickHouseResult<()> {
     if raw.is_empty() {
-        return Err(ClickHouseError::Invalid(
-            "十进制数值文本不能为空".to_owned(),
-        ));
+        return Err(ClickHouseError::Invalid("十进制数值文本不能为空".to_owned()));
     }
     let body = raw.strip_prefix('-').unwrap_or(raw);
     if body.is_empty() {
-        return Err(ClickHouseError::Invalid(
-            "十进制数值文本不能仅含负号".to_owned(),
-        ));
+        return Err(ClickHouseError::Invalid("十进制数值文本不能仅含负号".to_owned()));
     }
     match body.split_once('.') {
         Some((int_part, frac_part)) => {
@@ -176,15 +172,7 @@ const fn is_leap_year(year: i32) -> bool {
 pub fn parse_tab_separated_cells(line: &str) -> Vec<Option<String>> {
     let line = line.strip_suffix('\n').unwrap_or(line);
     let line = line.strip_suffix('\r').unwrap_or(line);
-    line.split('\t')
-        .map(|cell| {
-            if cell == r"\N" {
-                None
-            } else {
-                Some(cell.to_owned())
-            }
-        })
-        .collect()
+    line.split('\t').map(|cell| if cell == r"\N" { None } else { Some(cell.to_owned()) }).collect()
 }
 
 #[cfg(test)]
@@ -244,10 +232,7 @@ mod tests {
             "abc",
         ] {
             let err = RawNumericText::parse(invalid).expect_err("非法数值文本必须拒绝");
-            assert!(
-                matches!(err, ClickHouseError::Invalid(_)),
-                "input={invalid:?}, err={err:?}"
-            );
+            assert!(matches!(err, ClickHouseError::Invalid(_)), "input={invalid:?}, err={err:?}");
         }
     }
 
@@ -260,19 +245,11 @@ mod tests {
         validate_date32_bounds(2024, 2, 29).expect("2024 闰年 2 月 29 日必须通过");
 
         // 边界外必拒（防静默钳位）
-        for (y, m, d) in [
-            (1899, 12, 31),
-            (1869, 1, 1),
-            (2300, 1, 1),
-            (9999, 12, 31),
-            (0, 1, 1),
-            (-1, 1, 1),
-        ] {
+        for (y, m, d) in
+            [(1899, 12, 31), (1869, 1, 1), (2300, 1, 1), (9999, 12, 31), (0, 1, 1), (-1, 1, 1)]
+        {
             let err = validate_date32_bounds(y, m, d).expect_err("越界 Date32 必须拒绝");
-            assert!(
-                matches!(err, ClickHouseError::Invalid(_)),
-                "{y}-{m}-{d}: {err:?}"
-            );
+            assert!(matches!(err, ClickHouseError::Invalid(_)), "{y}-{m}-{d}: {err:?}");
         }
 
         // 非法公历日期（含 1900 非闰年）
@@ -288,10 +265,7 @@ mod tests {
             (2024, 12, 32),
         ] {
             let err = validate_date32_bounds(y, m, d).expect_err("非法公历日期必须拒绝");
-            assert!(
-                matches!(err, ClickHouseError::Invalid(_)),
-                "{y}-{m}-{d}: {err:?}"
-            );
+            assert!(matches!(err, ClickHouseError::Invalid(_)), "{y}-{m}-{d}: {err:?}");
         }
     }
 
@@ -299,13 +273,7 @@ mod tests {
     fn parse_tab_separated_cells_distinguishes_null_from_empty_string() {
         assert_eq!(
             parse_tab_separated_cells("1\t\\N\t\tfoo\t\\N"),
-            vec![
-                Some("1".to_owned()),
-                None,
-                Some(String::new()),
-                Some("foo".to_owned()),
-                None,
-            ]
+            vec![Some("1".to_owned()), None, Some(String::new()), Some("foo".to_owned()), None,]
         );
         assert_eq!(parse_tab_separated_cells(""), vec![Some(String::new())]);
         assert_eq!(parse_tab_separated_cells(r"\N"), vec![None]);
@@ -314,9 +282,6 @@ mod tests {
             vec![Some(String::new()), None, Some(String::new())]
         );
         // 双反斜杠 \\N 表示字面量而非 SQL NULL。
-        assert_eq!(
-            parse_tab_separated_cells(r"\\N"),
-            vec![Some(r"\\N".to_owned())]
-        );
+        assert_eq!(parse_tab_separated_cells(r"\\N"), vec![Some(r"\\N".to_owned())]);
     }
 }

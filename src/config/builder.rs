@@ -21,9 +21,7 @@ impl ClickHouseConfigBuilder {
     /// 从默认值开始。
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            inner: ClickHouseConfig::default(),
-        }
+        Self { inner: ClickHouseConfig::default() }
     }
 
     /// 从已有配置开始（便于在既有配置上覆盖少量字段）。

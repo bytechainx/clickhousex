@@ -94,10 +94,7 @@ fn from_env_rejects_conflicting_port_variables() {
     assert!(error.to_string().contains("冲突"));
 
     std::env::set_var(clickhousex::ENV_HTTP_PORT, "8443");
-    assert_eq!(
-        ClickHouseConfig::from_env().expect("同值不冲突").http_port,
-        8443
-    );
+    assert_eq!(ClickHouseConfig::from_env().expect("同值不冲突").http_port, 8443);
 
     clear_env();
 }
@@ -137,16 +134,11 @@ fn password_is_redacted_in_debug_and_env_only() {
     let config = ClickHouseConfig::from_env().expect("env 配置");
     let rendered = format!("{config:?}");
     assert!(rendered.contains("***"), "Debug 必须脱敏: {rendered}");
-    assert!(
-        !rendered.contains("super-secret-value"),
-        "Debug 不得包含密码: {rendered}"
-    );
+    assert!(!rendered.contains("super-secret-value"), "Debug 不得包含密码: {rendered}");
 
     // 构建器注入的密码同样脱敏。
-    let built = ClickHouseConfigBuilder::new()
-        .password("another-secret")
-        .build()
-        .expect("构建成功");
+    let built =
+        ClickHouseConfigBuilder::new().password("another-secret").build().expect("构建成功");
     let rendered = format!("{built:?}");
     assert!(!rendered.contains("another-secret"));
     assert!(rendered.contains("***"));
@@ -161,16 +153,10 @@ fn toml_rejects_password_and_unknown_fields() {
     )
     .expect_err("TOML 中的非空密码必须拒绝");
     assert!(error.to_string().contains("password"));
-    assert!(
-        !error.to_string().contains("super-secret-value"),
-        "错误不得回显密码"
-    );
+    assert!(!error.to_string().contains("super-secret-value"), "错误不得回显密码");
 
     assert!(ClickHouseConfig::from_toml("schema_version = 1\nunknown_field = 1\n").is_err());
-    assert!(
-        ClickHouseConfig::from_toml("host = \"127.0.0.1\"\n").is_err(),
-        "缺少 schema_version"
-    );
+    assert!(ClickHouseConfig::from_toml("host = \"127.0.0.1\"\n").is_err(), "缺少 schema_version");
 
     let config = ClickHouseConfig::from_toml(
         "schema_version = 1\nhost = \"127.0.0.1\"\npassword = \"\"\nhttp_port = 8124\n",
@@ -182,38 +168,14 @@ fn toml_rejects_password_and_unknown_fields() {
 #[test]
 fn validate_reports_config_errors_for_illegal_shapes() {
     let cases = [
-        ClickHouseConfig {
-            host: String::new(),
-            ..Default::default()
-        },
-        ClickHouseConfig {
-            http_port: 0,
-            ..Default::default()
-        },
-        ClickHouseConfig {
-            max_in_flight: 0,
-            ..Default::default()
-        },
-        ClickHouseConfig {
-            timeout: Duration::ZERO,
-            ..Default::default()
-        },
-        ClickHouseConfig {
-            acquire_timeout: Duration::ZERO,
-            ..Default::default()
-        },
-        ClickHouseConfig {
-            connect_timeout: Some(Duration::ZERO),
-            ..Default::default()
-        },
-        ClickHouseConfig {
-            host: "db.internal".into(),
-            ..Default::default()
-        },
-        ClickHouseConfig {
-            tls_ca_file: Some("/tmp/ca.pem".into()),
-            ..Default::default()
-        },
+        ClickHouseConfig { host: String::new(), ..Default::default() },
+        ClickHouseConfig { http_port: 0, ..Default::default() },
+        ClickHouseConfig { max_in_flight: 0, ..Default::default() },
+        ClickHouseConfig { timeout: Duration::ZERO, ..Default::default() },
+        ClickHouseConfig { acquire_timeout: Duration::ZERO, ..Default::default() },
+        ClickHouseConfig { connect_timeout: Some(Duration::ZERO), ..Default::default() },
+        ClickHouseConfig { host: "db.internal".into(), ..Default::default() },
+        ClickHouseConfig { tls_ca_file: Some("/tmp/ca.pem".into()), ..Default::default() },
         ClickHouseConfig {
             tls_client_cert_file: Some("/tmp/cert.pem".into()),
             ..Default::default()
@@ -225,14 +187,8 @@ fn validate_reports_config_errors_for_illegal_shapes() {
         assert!(!error.is_retryable(), "配置错误不可重试");
     }
 
-    ClickHouseConfig::default()
+    ClickHouseConfig::default().validate().expect("默认配置必须有效");
+    ClickHouseConfig { host: "cluster.internal".into(), tls: true, ..Default::default() }
         .validate()
-        .expect("默认配置必须有效");
-    ClickHouseConfig {
-        host: "cluster.internal".into(),
-        tls: true,
-        ..Default::default()
-    }
-    .validate()
-    .expect("远程 HTTPS 必须有效");
+        .expect("远程 HTTPS 必须有效");
 }

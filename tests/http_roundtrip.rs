@@ -27,27 +27,17 @@ struct MockResponse {
 
 impl MockResponse {
     fn ok_text(body: impl Into<String>) -> Self {
-        Self {
-            status: 200,
-            reason: "OK",
-            body: body.into(),
-        }
+        Self { status: 200, reason: "OK", body: body.into() }
     }
 
     fn error(status: u16, reason: &'static str, body: impl Into<String>) -> Self {
-        Self {
-            status,
-            reason,
-            body: body.into(),
-        }
+        Self { status, reason, body: body.into() }
     }
 }
 
 /// 起一个接收 `responses.len()` 次请求的服务，返回端口与收集到的请求文本。
 async fn spawn_mock(responses: Vec<MockResponse>) -> (u16, tokio::task::JoinHandle<Vec<String>>) {
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .expect("绑定临时端口");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("绑定临时端口");
     let port = listener.local_addr().expect("读取临时端口").port();
     let handle = tokio::spawn(async move {
         let mut received = Vec::new();
@@ -116,53 +106,34 @@ fn config_for(port: u16) -> ClickHouseConfig {
 /// 关闭重试的配置变体：状态码映射类用例只验证错误分类，
 /// 需与读路径的默认重试行为隔离（否则可重试状态码会触发多次请求）。
 fn retry_disabled(mut config: ClickHouseConfig) -> ClickHouseConfig {
-    config.retry = RetryConfig {
-        enabled: false,
-        ..Default::default()
-    };
+    config.retry = RetryConfig { enabled: false, ..Default::default() };
     config
 }
 
 fn rows(count: usize) -> Vec<serde_json::Value> {
-    (0..count)
-        .map(|index| serde_json::json!({ "id": index }))
-        .collect()
+    (0..count).map(|index| serde_json::json!({ "id": index })).collect()
 }
 
 #[tokio::test]
 async fn ping_and_query_roundtrip_carry_database_and_sql() {
-    let (port, server) = spawn_mock(vec![
-        MockResponse::ok_text("1\n"),
-        MockResponse::ok_text("1\tfoo\n2\tbar\n"),
-    ])
-    .await;
+    let (port, server) =
+        spawn_mock(vec![MockResponse::ok_text("1\n"), MockResponse::ok_text("1\tfoo\n2\tbar\n")])
+            .await;
 
     let client = ClickHouseClient::new(config_for(port)).expect("构造客户端");
     client.ping().await.expect("ping 必须成功");
 
-    let selected = client
-        .query("SELECT id, name FROM demo")
-        .await
-        .expect("查询必须成功");
+    let selected = client.query("SELECT id, name FROM demo").await.expect("查询必须成功");
     assert_eq!(
         selected,
-        vec![
-            vec!["1".to_owned(), "foo".to_owned()],
-            vec!["2".to_owned(), "bar".to_owned()],
-        ]
+        vec![vec!["1".to_owned(), "foo".to_owned()], vec!["2".to_owned(), "bar".to_owned()],]
     );
 
     let requests = server.await.expect("mock 服务任务");
     assert_eq!(requests.len(), 2);
     for request in &requests {
-        assert!(
-            request.starts_with("POST /?database=analytics"),
-            "request={request}"
-        );
-        assert!(
-            !request.to_ascii_lowercase().contains("authorization:"),
-            "空密码不得发送认证头"
-        );
+        assert!(request.starts_with("POST /?database=analytics"), "request={request}");
+        assert!(!request.to_ascii_lowercase().contains("authorization:"), "空密码不得发送认证头");
     }
     assert!(requests[0].contains("SELECT 1"));
     assert!(requests[1].contains("SELECT id, name FROM demo"));
@@ -187,11 +158,7 @@ async fn query_with_params_appends_param_pairs() {
     assert_eq!(selected, vec![vec!["7".to_owned()]]);
 
     let requests = server.await.expect("mock 服务任务");
-    assert!(
-        requests[0].contains("param_id=7"),
-        "request={}",
-        requests[0]
-    );
+    assert!(requests[0].contains("param_id=7"), "request={}", requests[0]);
     assert!(requests[0].contains("SELECT {id:UInt64}"));
 }
 
@@ -211,13 +178,8 @@ async fn credentials_follow_configured_transport() {
     .expect("构造客户端");
     client.ping().await.expect("ping 必须成功");
     let requests = server.await.expect("mock 服务任务");
-    assert!(requests[0]
-        .to_ascii_lowercase()
-        .contains("authorization: basic "));
-    assert!(
-        !requests[0].contains("s3cret"),
-        "Basic 认证不得明文出现在请求行/头以外的位置"
-    );
+    assert!(requests[0].to_ascii_lowercase().contains("authorization: basic "));
+    assert!(!requests[0].contains("s3cret"), "Basic 认证不得明文出现在请求行/头以外的位置");
 
     // 2) auth_in_url → 凭据进入 URL 查询参数，且不发认证头。
     let (port, server) = spawn_mock(vec![MockResponse::ok_text("1\n")]).await;
@@ -250,30 +212,14 @@ async fn insert_batch_issues_one_request_per_chunk() {
     let client = ClickHouseClient::new(config_for(port)).expect("构造客户端");
 
     client
-        .insert_batch(
-            "demo",
-            &rows(5),
-            BatchInsertOptions::default().max_rows_per_chunk(2),
-        )
+        .insert_batch("demo", &rows(5), BatchInsertOptions::default().max_rows_per_chunk(2))
         .await
         .expect("分块插入必须成功");
 
     let requests = server.await.expect("mock 服务任务");
     assert_eq!(requests.len(), 3, "5 行 / 每块 2 行 = 3 次独立请求");
-    assert_eq!(
-        requests[0]
-            .lines()
-            .filter(|line| line.starts_with("{\"id\":"))
-            .count(),
-        2
-    );
-    assert_eq!(
-        requests[2]
-            .lines()
-            .filter(|line| line.starts_with("{\"id\":"))
-            .count(),
-        1
-    );
+    assert_eq!(requests[0].lines().filter(|line| line.starts_with("{\"id\":")).count(), 2);
+    assert_eq!(requests[2].lines().filter(|line| line.starts_with("{\"id\":")).count(), 1);
     assert!(requests[0].contains("INSERT INTO demo FORMAT JSONEachRow"));
     assert_eq!(client.stats().ok, 3);
 }
@@ -293,32 +239,21 @@ async fn insert_batch_splits_by_byte_budget() {
         .insert_batch(
             "demo",
             &rows(5),
-            BatchInsertOptions::default()
-                .max_rows_per_chunk(100)
-                .max_bytes_per_chunk(20),
+            BatchInsertOptions::default().max_rows_per_chunk(100).max_bytes_per_chunk(20),
         )
         .await
         .expect("按字节分块必须成功");
 
     let requests = server.await.expect("mock 服务任务");
     assert_eq!(requests.len(), 3, "字节预算应产生更小的分块");
-    assert_eq!(
-        requests[2]
-            .lines()
-            .filter(|line| line.starts_with("{\"id\":"))
-            .count(),
-        1
-    );
+    assert_eq!(requests[2].lines().filter(|line| line.starts_with("{\"id\":")).count(), 1);
 }
 
 #[tokio::test]
 async fn insert_json_each_row_rejects_bad_input_before_network() {
     let client = ClickHouseClient::new(config_for(1)).expect("构造客户端");
 
-    let error = client
-        .insert_json_each_row("1bad", &rows(1))
-        .await
-        .expect_err("非法表名必须拒绝");
+    let error = client.insert_json_each_row("1bad", &rows(1)).await.expect_err("非法表名必须拒绝");
     assert!(matches!(error, ClickHouseError::Invalid(_)));
 
     let error = client
@@ -327,43 +262,21 @@ async fn insert_json_each_row_rejects_bad_input_before_network() {
         .expect_err("非 object 行必须拒绝");
     assert!(matches!(error, ClickHouseError::Serialization(_)));
 
-    client
-        .insert_json_each_row("demo", &[])
-        .await
-        .expect("空 rows 必须短路成功");
+    client.insert_json_each_row("demo", &[]).await.expect("空 rows 必须短路成功");
     assert_eq!(client.stats().ok, 0, "未发出的请求不计入统计");
 }
 
 #[tokio::test]
 async fn http_status_mapping_decides_retryability() {
     let error_cases = [
-        (
-            MockResponse::error(429, "Too Many Requests", "Code: 159. DB::Exception"),
-            true,
-        ),
+        (MockResponse::error(429, "Too Many Requests", "Code: 159. DB::Exception"), true),
         (MockResponse::error(503, "Service Unavailable", ""), true),
-        (
-            MockResponse::error(500, "Internal Server Error", "boom"),
-            true,
-        ),
+        (MockResponse::error(500, "Internal Server Error", "boom"), true),
         (MockResponse::error(404, "Not Found", ""), false),
-        (
-            MockResponse::error(401, "Unauthorized", "secret payload"),
-            false,
-        ),
+        (MockResponse::error(401, "Unauthorized", "secret payload"), false),
         (MockResponse::error(403, "Forbidden", "denied"), false),
-        (
-            MockResponse::error(400, "Bad Request", "Code: 60. DB::Exception: UNKNOWN_TABLE"),
-            false,
-        ),
-        (
-            MockResponse::error(
-                400,
-                "Bad Request",
-                "Code: 57. DB::Exception: already exists",
-            ),
-            false,
-        ),
+        (MockResponse::error(400, "Bad Request", "Code: 60. DB::Exception: UNKNOWN_TABLE"), false),
+        (MockResponse::error(400, "Bad Request", "Code: 57. DB::Exception: already exists"), false),
     ];
 
     for (response, retryable) in error_cases {
@@ -371,19 +284,9 @@ async fn http_status_mapping_decides_retryability() {
         let (port, server) = spawn_mock(vec![response]).await;
         let client = ClickHouseClient::new(retry_disabled(config_for(port))).expect("构造客户端");
         let error = client.query("SELECT 1").await.expect_err("非 2xx 必须失败");
-        assert_eq!(
-            error.is_retryable(),
-            retryable,
-            "status={status} error={error:?}"
-        );
-        assert!(
-            !error.to_string().contains("secret payload"),
-            "错误消息不得回显响应正文: {error}"
-        );
-        assert!(
-            !error.to_string().contains("SELECT 1"),
-            "错误消息不得回显 SQL"
-        );
+        assert_eq!(error.is_retryable(), retryable, "status={status} error={error:?}");
+        assert!(!error.to_string().contains("secret payload"), "错误消息不得回显响应正文: {error}");
+        assert!(!error.to_string().contains("SELECT 1"), "错误消息不得回显 SQL");
         assert_eq!(client.stats().error, 1);
         server.await.expect("mock 服务任务");
     }
@@ -397,9 +300,7 @@ async fn pool_connect_pings_and_reports_backpressure_limits() {
         MockResponse::ok_text("24.3.1.1\n"),
     ])
     .await;
-    let pool = ClickHousePool::connect(config_for(port))
-        .await
-        .expect("连接池必须建成");
+    let pool = ClickHousePool::connect(config_for(port)).await.expect("连接池必须建成");
 
     let stats: ClickHousePoolStats = pool.stats();
     assert_eq!(stats.total, 4);
@@ -423,26 +324,17 @@ async fn pool_connect_pings_and_reports_backpressure_limits() {
     assert_eq!(pool.stats().open, 0);
 
     let requests = server.await.expect("mock 服务任务");
-    assert_eq!(
-        requests.len(),
-        3,
-        "connect 的 ping + health_check 的 SELECT 1 / version"
-    );
+    assert_eq!(requests.len(), 3, "connect 的 ping + health_check 的 SELECT 1 / version");
     assert!(requests[2].contains("SELECT version()"));
 }
 
 #[tokio::test]
 async fn query_json_each_row_rejects_bad_line_without_leaking_body() {
-    let (port, server) = spawn_mock(vec![MockResponse::ok_text(
-        "{\"id\":1}\nSECRET-PAYLOAD-not-json\n",
-    )])
-    .await;
+    let (port, server) =
+        spawn_mock(vec![MockResponse::ok_text("{\"id\":1}\nSECRET-PAYLOAD-not-json\n")]).await;
     let client = ClickHouseClient::new(config_for(port)).expect("构造客户端");
 
-    let error = client
-        .query_json_each_row("SELECT id FROM demo")
-        .await
-        .expect_err("坏行必须失败");
+    let error = client.query_json_each_row("SELECT id FROM demo").await.expect_err("坏行必须失败");
     assert!(matches!(error, ClickHouseError::Serialization(_)));
     assert!(!error.to_string().contains("SECRET-PAYLOAD"));
     server.await.expect("mock 服务任务");
@@ -450,11 +342,8 @@ async fn query_json_each_row_rejects_bad_line_without_leaking_body() {
 
 #[tokio::test]
 async fn for_each_page_stops_at_max_pages() {
-    let (port, server) = spawn_mock(vec![
-        MockResponse::ok_text("1\n"),
-        MockResponse::ok_text("2\n"),
-    ])
-    .await;
+    let (port, server) =
+        spawn_mock(vec![MockResponse::ok_text("1\n"), MockResponse::ok_text("2\n")]).await;
     let client = ClickHouseClient::new(config_for(port)).expect("构造客户端");
 
     let mut pages = 0usize;
@@ -479,11 +368,9 @@ async fn for_each_page_stops_at_max_pages() {
 async fn for_each_page_rejects_conflicting_sql_and_callback_error_aborts() {
     let client = ClickHouseClient::new(config_for(1)).expect("构造客户端");
     let rejected = client
-        .for_each_page(
-            "SELECT id FROM demo LIMIT 5",
-            BatchReadOptions::default(),
-            |_| async { Ok(()) },
-        )
+        .for_each_page("SELECT id FROM demo LIMIT 5", BatchReadOptions::default(), |_| async {
+            Ok(())
+        })
         .await;
     assert!(matches!(rejected, Err(ClickHouseError::Invalid(_))));
 
@@ -538,10 +425,7 @@ async fn http_settings_are_appended_as_query_parameters() {
     let insert_line = requests[0].lines().next().unwrap_or_default();
     assert!(insert_line.contains("database=analytics"), "{insert_line}");
     assert!(insert_line.contains("async_insert=1"), "{insert_line}");
-    assert!(
-        insert_line.contains("max_partitions_per_insert_block=200"),
-        "{insert_line}"
-    );
+    assert!(insert_line.contains("max_partitions_per_insert_block=200"), "{insert_line}");
 
     let exec_line = requests[1].lines().next().unwrap_or_default();
     assert!(exec_line.contains("wait_end_of_query=1"), "{exec_line}");

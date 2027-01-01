@@ -31,14 +31,7 @@ static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 /// 清空本 crate 关心的环境变量。
 fn clear_env() {
-    for name in [
-        ENV_HOST,
-        ENV_HTTP_PORT,
-        ENV_PORT,
-        ENV_USER,
-        ENV_PASSWORD,
-        ENV_DATABASE,
-    ] {
+    for name in [ENV_HOST, ENV_HTTP_PORT, ENV_PORT, ENV_USER, ENV_PASSWORD, ENV_DATABASE] {
         std::env::remove_var(name);
     }
 }
@@ -72,9 +65,7 @@ async fn spawn_error_mock(
     reason: &'static str,
     body: &'static str,
 ) -> (u16, tokio::task::JoinHandle<()>) {
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .expect("绑定临时端口");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("绑定临时端口");
     let port = listener.local_addr().expect("读取临时端口").port();
     let handle = tokio::spawn(async move {
         if let Ok((mut stream, _)) = listener.accept().await {
@@ -105,30 +96,18 @@ fn assert_positioning() {
     let single = ClickHouseClient::new(config.clone()).expect("同步构造");
     assert_eq!(single.stats().total, 1);
 
-    let tuned = ClickHouseConfigBuilder::from_config(config)
-        .max_in_flight(8)
-        .build()
-        .expect("配置有效");
+    let tuned =
+        ClickHouseConfigBuilder::from_config(config).max_in_flight(8).build().expect("配置有效");
     assert_eq!(tuned.max_in_flight, 8, "池的背压额度来自 max_in_flight");
     let still_single = ClickHouseClient::new(tuned).expect("构造");
-    assert_eq!(
-        still_single.stats().total,
-        1,
-        "客户端不因 max_in_flight 而并发化"
-    );
+    assert_eq!(still_single.stats().total, 1, "客户端不因 max_in_flight 而并发化");
 }
 
 /// S-2：环境变量前缀统一；TOML 扁平 + `schema_version` + 拒未知键；端口别名冲突 fail-closed。
 #[test]
 fn assert_field_governance() {
     assert_eq!(ENV_PREFIX, "FOUNDATIONX_CLICKHOUSEX_");
-    for name in [
-        ENV_HOST,
-        ENV_HTTP_PORT,
-        ENV_USER,
-        ENV_PASSWORD,
-        ENV_DATABASE,
-    ] {
+    for name in [ENV_HOST, ENV_HTTP_PORT, ENV_USER, ENV_PASSWORD, ENV_DATABASE] {
         assert!(name.starts_with(ENV_PREFIX), "{name} 必须带统一前缀");
     }
 
@@ -147,24 +126,17 @@ fn assert_field_governance() {
 
     // password 不是 TOML 字段：非空值直接拒绝；Debug 固定脱敏。
     assert!(ClickHouseConfig::from_toml("schema_version = 1\npassword = \"p\"\n").is_err());
-    let redacted = ClickHouseConfig::builder()
-        .password("secret-value")
-        .build()
-        .expect("配置有效");
+    let redacted = ClickHouseConfig::builder().password("secret-value").build().expect("配置有效");
     let rendered = format!("{redacted:?}");
     assert!(rendered.contains("***"));
     assert!(!rendered.contains("secret-value"));
 
     // 端口协议：两变量取值冲突时立即报错，而非静默取其一，且不回显取值。
-    let guard = ENV_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let guard = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_env();
     std::env::set_var(ENV_HTTP_PORT, "8123");
     std::env::set_var(ENV_PORT, "8443");
-    let message = ClickHouseConfig::from_env()
-        .expect_err("端口冲突必须拒绝")
-        .to_string();
+    let message = ClickHouseConfig::from_env().expect_err("端口冲突必须拒绝").to_string();
     clear_env();
     drop(guard);
     assert!(message.contains("冲突"), "{message}");
@@ -175,10 +147,7 @@ fn assert_field_governance() {
 #[tokio::test]
 async fn assert_security_conventions() {
     // 非 loopback 明文 HTTP 在建立连接前被拒绝。
-    let remote = ClickHouseConfig {
-        host: "clickhouse.example.com".into(),
-        ..Default::default()
-    };
+    let remote = ClickHouseConfig { host: "clickhouse.example.com".into(), ..Default::default() };
     let error = remote.validate().expect_err("远程明文必须拒绝");
     assert!(error.to_string().contains("HTTPS"));
 
@@ -188,45 +157,30 @@ async fn assert_security_conventions() {
         "Code: 60. DB::Exception: UNKNOWN_TABLE; payload=secret-value SELECT private_column";
     let (port, server) = spawn_error_mock(400, "Bad Request", leaked_body).await;
     let client = ClickHouseClient::new(local_config(port)).expect("构造客户端");
-    let error = client
-        .query("SELECT private_column FROM missing")
-        .await
-        .expect_err("非 2xx 必须失败");
+    let error =
+        client.query("SELECT private_column FROM missing").await.expect_err("非 2xx 必须失败");
     let message = error.to_string();
     assert!(
         matches!(error, ClickHouseError::Backend(_)),
         "业务错误应映射为 Backend，实际 {error:?}"
     );
-    assert!(
-        message.contains("server_code=60"),
-        "错误应保留 ClickHouse 数字错误码: {message}"
-    );
-    assert!(
-        !message.contains("secret-value"),
-        "错误不得回显响应正文: {message}"
-    );
-    assert!(
-        !message.contains("private_column"),
-        "错误不得回显 SQL 片段: {message}"
-    );
+    assert!(message.contains("server_code=60"), "错误应保留 ClickHouse 数字错误码: {message}");
+    assert!(!message.contains("secret-value"), "错误不得回显响应正文: {message}");
+    assert!(!message.contains("private_column"), "错误不得回显 SQL 片段: {message}");
     assert!(!error.is_retryable());
     server.await.expect("mock 服务任务");
 
     // 自定义 CA 仅在 tls = true 时允许；mTLS 证书与私钥必须成对提供。
-    let ca_without_tls = ClickHouseConfig {
-        tls_ca_file: Some("/tmp/ca.pem".into()),
-        ..Default::default()
-    };
+    let ca_without_tls =
+        ClickHouseConfig { tls_ca_file: Some("/tmp/ca.pem".into()), ..Default::default() };
     assert!(ca_without_tls.validate().is_err());
     let cert_only = ClickHouseConfig {
         tls_client_cert_file: Some("/tmp/cert.pem".into()),
         ..Default::default()
     };
     assert!(cert_only.validate().is_err());
-    let key_only = ClickHouseConfig {
-        tls_client_key_file: Some("/tmp/key.pem".into()),
-        ..Default::default()
-    };
+    let key_only =
+        ClickHouseConfig { tls_client_key_file: Some("/tmp/key.pem".into()), ..Default::default() };
     assert!(key_only.validate().is_err());
 
     // 默认（auth_in_url = false）不把凭据放进 URL。
@@ -253,10 +207,7 @@ async fn assert_failure_and_concurrency() {
     let stats = client.stats();
     assert!(stats.closed);
     assert_eq!(stats.open, 0, "关闭后不再对外提供额度");
-    let error = client
-        .execute("SELECT 1")
-        .await
-        .expect_err("关闭后必须拒绝新请求");
+    let error = client.execute("SELECT 1").await.expect_err("关闭后必须拒绝新请求");
     assert!(matches!(error, ClickHouseError::Closed(_)));
     assert!(!error.is_retryable(), "已关闭资源不可重试");
 
@@ -288,10 +239,7 @@ async fn assert_failure_and_concurrency() {
 #[test]
 fn assert_acceptance() {
     // 纯函数（TabSeparated 解析、分块计算）离线可执行。
-    assert_eq!(
-        parse_tab_separated_rows("1\tfoo\n"),
-        vec![vec!["1".to_owned(), "foo".to_owned()]]
-    );
+    assert_eq!(parse_tab_separated_rows("1\tfoo\n"), vec![vec!["1".to_owned(), "foo".to_owned()]]);
     assert_eq!(chunk_ranges(5, 2), vec![(0, 2), (2, 4), (4, 5)]);
 
     // 同步构造只做校验与 HTTP 客户端装配：不发请求、不计入成功数。
@@ -302,8 +250,6 @@ fn assert_acceptance() {
     assert!(!client.is_closed());
 
     // 配置四入口中非 env 的两个可离线驱动。
-    ClickHouseConfig::default()
-        .validate()
-        .expect("默认配置有效");
+    ClickHouseConfig::default().validate().expect("默认配置有效");
     ClickHouseConfig::from_toml("schema_version = 1\n").expect("最小 TOML 有效");
 }

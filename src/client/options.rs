@@ -127,10 +127,7 @@ pub struct BatchReadOptions {
 
 impl Default for BatchReadOptions {
     fn default() -> Self {
-        Self {
-            page_size: 1000,
-            max_pages: 0,
-        }
+        Self { page_size: 1000, max_pages: 0 }
     }
 }
 

@@ -184,9 +184,7 @@ impl ClickHouseConfig {
             .as_integer()
             .ok_or_else(|| ClickHouseError::Config("TOML schema_version 必须为整数".to_owned()))?;
         if version != 1 {
-            return Err(ClickHouseError::Config(format!(
-                "TOML schema_version 不支持: {version}"
-            )));
+            return Err(ClickHouseError::Config(format!("TOML schema_version 不支持: {version}")));
         }
 
         if let Some(password) = root.remove("password") {
@@ -337,10 +335,7 @@ auth_in_url = true
         let error = toml("schema_version = 1\nhost = \"127.0.0.1\"\npassword = \"hunter2\"\n")
             .expect_err("非空 password 必须拒绝");
         assert!(error.to_string().contains("password"));
-        assert!(
-            !error.to_string().contains("hunter2"),
-            "错误不得回显 password"
-        );
+        assert!(!error.to_string().contains("hunter2"), "错误不得回显 password");
     }
 
     #[test]
@@ -351,10 +346,8 @@ auth_in_url = true
 
     #[test]
     fn debug_redacts_password() {
-        let config = ClickHouseConfig::builder()
-            .password("secret-value")
-            .build()
-            .expect("配置有效");
+        let config =
+            ClickHouseConfig::builder().password("secret-value").build().expect("配置有效");
         let rendered = format!("{config:?}");
         assert!(rendered.contains("***"));
         assert!(!rendered.contains("secret-value"));
@@ -362,57 +355,36 @@ auth_in_url = true
 
     #[test]
     fn validate_rejects_zero_capacity_and_zero_timeout() {
-        let zero_in_flight = ClickHouseConfig {
-            max_in_flight: 0,
-            ..Default::default()
-        };
+        let zero_in_flight = ClickHouseConfig { max_in_flight: 0, ..Default::default() };
         assert!(zero_in_flight
             .validate()
             .expect_err("0 并发必须拒绝")
             .to_string()
             .contains("max_in_flight"));
 
-        let zero_timeout = ClickHouseConfig {
-            timeout: Duration::ZERO,
-            ..Default::default()
-        };
+        let zero_timeout = ClickHouseConfig { timeout: Duration::ZERO, ..Default::default() };
         assert!(zero_timeout.validate().is_err());
 
-        let zero_acquire = ClickHouseConfig {
-            acquire_timeout: Duration::ZERO,
-            ..Default::default()
-        };
+        let zero_acquire =
+            ClickHouseConfig { acquire_timeout: Duration::ZERO, ..Default::default() };
         assert!(zero_acquire.validate().is_err());
 
-        let zero_connect = ClickHouseConfig {
-            connect_timeout: Some(Duration::ZERO),
-            ..Default::default()
-        };
+        let zero_connect =
+            ClickHouseConfig { connect_timeout: Some(Duration::ZERO), ..Default::default() };
         assert!(zero_connect.validate().is_err());
 
-        let empty_host = ClickHouseConfig {
-            host: "  ".into(),
-            ..Default::default()
-        };
+        let empty_host = ClickHouseConfig { host: "  ".into(), ..Default::default() };
         assert!(empty_host.validate().is_err());
     }
 
     #[test]
     fn remote_plain_http_fails_closed_unless_allowlisted() {
-        let remote = ClickHouseConfig {
-            host: "clickhouse.example.com".into(),
-            ..Default::default()
-        };
+        let remote =
+            ClickHouseConfig { host: "clickhouse.example.com".into(), ..Default::default() };
         assert!(remote.validate().is_err());
 
-        assert!(host_allows_plain_http_with_list(
-            "clickhouse",
-            Some("clickhouse,localhost")
-        ));
-        assert!(!host_allows_plain_http_with_list(
-            "clickhouse.example.com",
-            Some("clickhouse")
-        ));
+        assert!(host_allows_plain_http_with_list("clickhouse", Some("clickhouse,localhost")));
+        assert!(!host_allows_plain_http_with_list("clickhouse.example.com", Some("clickhouse")));
         assert!(!host_allows_plain_http_with_list("clickhouse", None));
 
         let https = ClickHouseConfig {
@@ -427,10 +399,8 @@ auth_in_url = true
 
     #[test]
     fn ca_file_requires_tls_and_mtls_pair_is_enforced() {
-        let ca_without_tls = ClickHouseConfig {
-            tls_ca_file: Some("/tmp/ca.pem".into()),
-            ..Default::default()
-        };
+        let ca_without_tls =
+            ClickHouseConfig { tls_ca_file: Some("/tmp/ca.pem".into()), ..Default::default() };
         assert!(ca_without_tls.validate().is_err());
 
         let cert_only = ClickHouseConfig {
@@ -456,18 +426,9 @@ auth_in_url = true
     #[test]
     fn resolve_http_port_handles_alias_and_conflict() {
         assert_eq!(resolve_http_port(None, None, 8123).expect("默认端口"), 8123);
-        assert_eq!(
-            resolve_http_port(Some(9440), None, 8123).expect("主变量优先"),
-            9440
-        );
-        assert_eq!(
-            resolve_http_port(None, Some(8443), 8123).expect("兼容别名"),
-            8443
-        );
-        assert_eq!(
-            resolve_http_port(Some(9000), Some(9000), 8123).expect("同值不冲突"),
-            9000
-        );
+        assert_eq!(resolve_http_port(Some(9440), None, 8123).expect("主变量优先"), 9440);
+        assert_eq!(resolve_http_port(None, Some(8443), 8123).expect("兼容别名"), 8443);
+        assert_eq!(resolve_http_port(Some(9000), Some(9000), 8123).expect("同值不冲突"), 9000);
         let conflict = resolve_http_port(Some(8123), Some(8443), 8123).expect_err("冲突必须拒绝");
         assert!(conflict.to_string().contains("冲突"));
     }
@@ -496,10 +457,7 @@ auth_in_url = true
         let config =
             toml("schema_version = 1\ndatabase = \"from_toml_database\"\n").expect("TOML 解析");
         std::env::remove_var(ENV_DATABASE);
-        assert_eq!(
-            config.database, "from_toml_database",
-            "from_toml 必须与环境变量隔离"
-        );
+        assert_eq!(config.database, "from_toml_database", "from_toml 必须与环境变量隔离");
     }
 
     #[test]
@@ -521,18 +479,13 @@ auth_in_url = true
         assert_eq!(config.max_in_flight, 4);
         assert!(config.auth_in_url);
 
-        let rebuilt = ClickHouseConfigBuilder::from_config(config)
-            .build()
-            .expect("重新构建");
+        let rebuilt = ClickHouseConfigBuilder::from_config(config).build().expect("重新构建");
         assert_eq!(rebuilt.database, "analytics");
     }
 
     #[test]
     fn builder_rejects_invalid_config() {
-        let error = ClickHouseConfig::builder()
-            .host("")
-            .build()
-            .expect_err("空 host 必须拒绝");
+        let error = ClickHouseConfig::builder().host("").build().expect_err("空 host 必须拒绝");
         assert!(!error.is_retryable(), "配置错误不可重试");
     }
 }
