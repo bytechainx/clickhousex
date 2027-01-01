@@ -276,20 +276,9 @@ fn assert_coverage_complete() {
     let missing: Vec<&(&str, &str)> = declared.difference(&executed).collect();
     let ghost: Vec<&(&str, &str)> = executed.difference(&declared).collect();
 
-    assert!(
-        missing.is_empty(),
-        "以下 {} 条公开条目被声明却未执行：{missing:?}",
-        missing.len()
-    );
-    assert!(
-        ghost.is_empty(),
-        "以下 {} 条执行未登记在清单：{ghost:?}",
-        ghost.len()
-    );
-    #[expect(
-        clippy::print_stderr,
-        reason = "E2E 覆盖验收完成时向 stderr 输出汇总计数"
-    )]
+    assert!(missing.is_empty(), "以下 {} 条公开条目被声明却未执行：{missing:?}", missing.len());
+    assert!(ghost.is_empty(), "以下 {} 条执行未登记在清单：{ghost:?}", ghost.len());
+    #[expect(clippy::print_stderr, reason = "E2E 覆盖验收完成时向 stderr 输出汇总计数")]
     {
         eprintln!(
             "E2E 覆盖：{}/{} 条公开条目全部执行（clickhousex）",
@@ -301,10 +290,8 @@ fn assert_coverage_complete() {
 
 /// 进程内唯一的资源名：`<前缀>_<pid>_<纳秒>`。
 fn unique_name(prefix: &str) -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("系统时钟应晚于 UNIX_EPOCH")
-        .as_nanos();
+    let nanos =
+        SystemTime::now().duration_since(UNIX_EPOCH).expect("系统时钟应晚于 UNIX_EPOCH").as_nanos();
     format!("{prefix}_{}_{}", std::process::id(), nanos)
 }
 
@@ -340,10 +327,7 @@ fn phase_constants() {
     let mut seen = BTreeSet::new();
     for (id, value) in env_consts {
         hit("const", id);
-        assert!(
-            value.starts_with(ENV_PREFIX),
-            "{id} 必须带前缀 {ENV_PREFIX}，实际 {value}"
-        );
+        assert!(value.starts_with(ENV_PREFIX), "{id} 必须带前缀 {ENV_PREFIX}，实际 {value}");
         assert!(seen.insert(value), "{id} 与其它常量重复：{value}");
     }
     assert_eq!(ENV_PREFIX, "FOUNDATIONX_CLICKHOUSEX_");
@@ -371,12 +355,8 @@ fn phase_value_types() {
     hit("fn", "BatchInsertOptions::with_http_setting");
 
     // 穷尽解构（不写 `..`）：新增公开字段会在此处编译失败，强制补齐覆盖。
-    let BatchInsertOptions {
-        max_rows_per_chunk,
-        max_bytes_per_chunk,
-        batch_size,
-        http_settings,
-    } = options;
+    let BatchInsertOptions { max_rows_per_chunk, max_bytes_per_chunk, batch_size, http_settings } =
+        options;
     hit("field", "BatchInsertOptions::max_rows_per_chunk");
     assert_eq!(max_rows_per_chunk, 7);
     hit("field", "BatchInsertOptions::max_bytes_per_chunk");
@@ -384,32 +364,21 @@ fn phase_value_types() {
     hit("field", "BatchInsertOptions::batch_size");
     assert_eq!(batch_size, 100);
     hit("field", "BatchInsertOptions::http_settings");
-    assert_eq!(
-        http_settings.get("async_insert").map(String::as_str),
-        Some("0")
-    );
+    assert_eq!(http_settings.get("async_insert").map(String::as_str), Some("0"));
 
     let query_options = QueryOptions::default().with_http_setting("readonly", "1");
     hit("type", "QueryOptions");
     hit("fn", "QueryOptions::with_http_setting");
-    let QueryOptions {
-        http_settings: query_http_settings,
-    } = query_options;
+    let QueryOptions { http_settings: query_http_settings } = query_options;
     hit("field", "QueryOptions::http_settings");
-    assert_eq!(
-        query_http_settings.get("readonly").map(String::as_str),
-        Some("1")
-    );
+    assert_eq!(query_http_settings.get("readonly").map(String::as_str), Some("1"));
 
     // BatchReadOptions：类型 + 2 字段 + 2 个构建方法。
     let read_options = BatchReadOptions::default().page_size(50).max_pages(4);
     hit("type", "BatchReadOptions");
     hit("fn", "BatchReadOptions::page_size");
     hit("fn", "BatchReadOptions::max_pages");
-    let BatchReadOptions {
-        page_size,
-        max_pages,
-    } = read_options;
+    let BatchReadOptions { page_size, max_pages } = read_options;
     hit("field", "BatchReadOptions::page_size");
     assert_eq!(page_size, 50);
     hit("field", "BatchReadOptions::max_pages");
@@ -421,10 +390,7 @@ fn phase_value_types() {
         ("OutputFormat::TabSeparated", OutputFormat::TabSeparated),
         ("OutputFormat::JsonEachRow", OutputFormat::JsonEachRow),
         ("OutputFormat::JsonCompact", OutputFormat::JsonCompact),
-        (
-            "OutputFormat::JsonCompactEachRowWithNames",
-            OutputFormat::JsonCompactEachRowWithNames,
-        ),
+        ("OutputFormat::JsonCompactEachRowWithNames", OutputFormat::JsonCompactEachRowWithNames),
         ("OutputFormat::Csv", OutputFormat::Csv),
         ("OutputFormat::CsvWithNames", OutputFormat::CsvWithNames),
     ];
@@ -459,17 +425,9 @@ fn phase_value_types() {
         retry.delay_for(2) <= Duration::from_millis(max_ms * 5 / 4 + 1),
         "退避不得突破 max_delay 的抖动上界"
     );
-    assert!(
-        retry.delay_for(2) > retry.delay_for(0),
-        "退避应随重试次数增长"
-    );
+    assert!(retry.delay_for(2) > retry.delay_for(0), "退避应随重试次数增长");
 
-    let RetryConfig {
-        max_retries,
-        initial_delay,
-        max_delay,
-        enabled,
-    } = retry;
+    let RetryConfig { max_retries, initial_delay, max_delay, enabled } = retry;
     hit("field", "RetryConfig::max_retries");
     assert_eq!(max_retries, 2);
     hit("field", "RetryConfig::initial_delay");
@@ -479,10 +437,7 @@ fn phase_value_types() {
     hit("field", "RetryConfig::enabled");
     assert!(enabled);
 
-    let bad = RetryConfig {
-        max_retries: 99,
-        ..RetryConfig::default()
-    };
+    let bad = RetryConfig { max_retries: 99, ..RetryConfig::default() };
     assert!(bad.validate().is_err(), "超过上界的重试预算必须被拒绝");
 
     // ClickHouseError：类型本身 + 10 个变体逐个构造 + is_retryable 分类。
@@ -493,65 +448,21 @@ fn phase_value_types() {
     // ⇒ diff 恒绿、计数偏小。核对器已修（匹配前剥离行首 `#[…]`），此处补齐登记。
     hit("type", "ClickHouseError");
     let variants: [(&'static str, ClickHouseError, bool); 10] = [
-        (
-            "ClickHouseError::Backend",
-            ClickHouseError::Backend("e2e".into()),
-            false,
-        ),
-        (
-            "ClickHouseError::Closed",
-            ClickHouseError::Closed("e2e".into()),
-            false,
-        ),
-        (
-            "ClickHouseError::Config",
-            ClickHouseError::Config("e2e".into()),
-            false,
-        ),
-        (
-            "ClickHouseError::Connection",
-            ClickHouseError::Connection("e2e".into()),
-            true,
-        ),
-        (
-            "ClickHouseError::Invalid",
-            ClickHouseError::Invalid("e2e".into()),
-            false,
-        ),
-        (
-            "ClickHouseError::Io",
-            ClickHouseError::Io(std::io::Error::other("e2e")),
-            true,
-        ),
-        (
-            "ClickHouseError::Serialization",
-            ClickHouseError::Serialization("e2e".into()),
-            false,
-        ),
-        (
-            "ClickHouseError::Timeout",
-            ClickHouseError::Timeout("e2e".into()),
-            true,
-        ),
-        (
-            "ClickHouseError::Unavailable",
-            ClickHouseError::Unavailable("e2e".into()),
-            true,
-        ),
-        (
-            "ClickHouseError::Unsupported",
-            ClickHouseError::Unsupported("e2e".into()),
-            false,
-        ),
+        ("ClickHouseError::Backend", ClickHouseError::Backend("e2e".into()), false),
+        ("ClickHouseError::Closed", ClickHouseError::Closed("e2e".into()), false),
+        ("ClickHouseError::Config", ClickHouseError::Config("e2e".into()), false),
+        ("ClickHouseError::Connection", ClickHouseError::Connection("e2e".into()), true),
+        ("ClickHouseError::Invalid", ClickHouseError::Invalid("e2e".into()), false),
+        ("ClickHouseError::Io", ClickHouseError::Io(std::io::Error::other("e2e")), true),
+        ("ClickHouseError::Serialization", ClickHouseError::Serialization("e2e".into()), false),
+        ("ClickHouseError::Timeout", ClickHouseError::Timeout("e2e".into()), true),
+        ("ClickHouseError::Unavailable", ClickHouseError::Unavailable("e2e".into()), true),
+        ("ClickHouseError::Unsupported", ClickHouseError::Unsupported("e2e".into()), false),
     ];
     for (id, error, retryable) in variants {
         hit("variant", id);
         hit("fn", "ClickHouseError::is_retryable");
-        assert_eq!(
-            error.is_retryable(),
-            retryable,
-            "{id} 的可重试分类不符合契约"
-        );
+        assert_eq!(error.is_retryable(), retryable, "{id} 的可重试分类不符合契约");
         // 错误消息不得回显参数内容以外的敏感信息；此处只确认 Display 可用且非空。
         assert_ne!(error.to_string(), "");
     }
@@ -573,10 +484,7 @@ fn phase_value_types() {
     hit("fn", "parse_tab_separated_rows");
     assert_eq!(
         parse_tab_separated_rows("a\tb\n1\t2\n"),
-        vec![
-            vec!["a".to_owned(), "b".to_owned()],
-            vec!["1".to_owned(), "2".to_owned()],
-        ]
+        vec![vec!["a".to_owned(), "b".to_owned()], vec!["1".to_owned(), "2".to_owned()],]
     );
     hit("fn", "parse_json_each_row");
     let parsed_json =
@@ -605,10 +513,7 @@ fn phase_config_plane() -> ClickHouseConfig {
         .ok()
         .or_else(|| std::env::var(ENV_PORT).ok())
         .map_or(DEFAULT_HTTP_PORT, |value| {
-            value
-                .trim()
-                .parse::<u16>()
-                .expect("ENV_HTTP_PORT / ENV_PORT 必须为合法 u16")
+            value.trim().parse::<u16>().expect("ENV_HTTP_PORT / ENV_PORT 必须为合法 u16")
         });
     let expected_user = std::env::var(ENV_USER)
         .ok()
@@ -648,10 +553,7 @@ fn phase_config_plane() -> ClickHouseConfig {
     assert_eq!(env_config.http_port, expected_port, "env 端口必须被读到");
     assert_eq!(env_config.user, expected_user);
     assert_eq!(env_config.database, expected_database);
-    assert_eq!(
-        env_config.tls, expected_tls,
-        "env TLS 开关必须与环境变量一致"
-    );
+    assert_eq!(env_config.tls, expected_tls, "env TLS 开关必须与环境变量一致");
     assert!(!env_config.password.is_empty(), "env 密码必须被读到");
 
     hit("fn", "ClickHouseConfig::validate");
@@ -699,10 +601,7 @@ fn phase_config_plane() -> ClickHouseConfig {
     hit("field", "ClickHouseConfig::acquire_timeout");
     assert!(!acquire_timeout.is_zero());
     hit("field", "ClickHouseConfig::auth_in_url");
-    assert_eq!(
-        auth_in_url, expected_auth_in_url,
-        "auth_in_url 必须与环境变量一致"
-    );
+    assert_eq!(auth_in_url, expected_auth_in_url, "auth_in_url 必须与环境变量一致");
     hit("field", "ClickHouseConfig::tls");
     assert_eq!(tls, expected_tls);
     hit("field", "ClickHouseConfig::tls_ca_file");
@@ -751,9 +650,7 @@ timeout_ms = 2500
     // —— 构建器：全部 19 个公开方法 ——
     hit("type", "ClickHouseConfigBuilder");
     let ca = dir.join("ca.pem");
-    let defaults = ClickHouseConfigBuilder::new()
-        .build()
-        .expect("默认值必须合法");
+    let defaults = ClickHouseConfigBuilder::new().build().expect("默认值必须合法");
     hit("fn", "ClickHouseConfigBuilder::new");
     assert_eq!(defaults.host, "127.0.0.1");
     let seeded = ClickHouseConfigBuilder::from_config(env_config.clone())
@@ -827,14 +724,8 @@ timeout_ms = 2500
     let url = build_query_url(&env_config, &[("database", expected_database.as_str())])
         .expect("URL 构造必须成功");
     assert!(url.starts_with(&expected_base_url), "实际 {url}");
-    assert!(
-        url.contains(&format!("database={expected_database}")),
-        "实际 {url}"
-    );
-    assert!(
-        build_query_url(&env_config, &[("bad name", "x")]).is_err(),
-        "非法参数名必须被拒绝"
-    );
+    assert!(url.contains(&format!("database={expected_database}")), "实际 {url}");
+    assert!(build_query_url(&env_config, &[("bad name", "x")]).is_err(), "非法参数名必须被拒绝");
 
     // 临时目录收尾：删除并断言删除生效。
     std::fs::remove_dir_all(&dir).expect("清理临时目录必须成功");
@@ -856,9 +747,7 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
     assert_eq!(pool.stats().ok, 1, "connect 必须先成功 ping 一次");
 
     // connect_from_env：独立于显式配置的等价路径。
-    let env_pool = ClickHousePool::connect_from_env()
-        .await
-        .expect("connect_from_env 必须成功");
+    let env_pool = ClickHousePool::connect_from_env().await.expect("connect_from_env 必须成功");
     hit("fn", "ClickHousePool::connect_from_env");
     env_pool.ping().await.expect("env 池 ping 必须成功");
     env_pool.close().await.expect("env 池关闭必须成功");
@@ -878,10 +767,7 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
     assert!(u128::from(health.latency_ms) < Duration::from_secs(10).as_millis());
     hit("field", "ClickHouseHealth::version");
     assert!(
-        health
-            .version
-            .as_deref()
-            .is_some_and(|value| !value.is_empty()),
+        health.version.as_deref().is_some_and(|value| !value.is_empty()),
         "health_check 必须返回服务端版本"
     );
 
@@ -902,13 +788,8 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
     .expect("execute_with_options（池）必须成功");
     hit("fn", "ClickHousePool::execute_with_options");
 
-    let rows = vec![
-        json!({ "id": 1, "name": "alpha" }),
-        json!({ "id": 2, "name": "beta" }),
-    ];
-    pool.insert_json_each_row(&table, &rows)
-        .await
-        .expect("insert_json_each_row（池）必须成功");
+    let rows = vec![json!({ "id": 1, "name": "alpha" }), json!({ "id": 2, "name": "beta" })];
+    pool.insert_json_each_row(&table, &rows).await.expect("insert_json_each_row（池）必须成功");
     hit("fn", "ClickHousePool::insert_json_each_row");
 
     pool.insert_batch(&table, &rows, BatchInsertOptions::default())
@@ -942,10 +823,7 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
         )
         .await
         .expect("query_with_params 必须成功");
-    assert_eq!(
-        parameterized,
-        vec![vec!["beta".to_owned()], vec!["beta".to_owned()]]
-    );
+    assert_eq!(parameterized, vec![vec!["beta".to_owned()], vec!["beta".to_owned()]]);
 
     hit("fn", "ClickHousePool::query_with_options");
     let queried_opts = pool
@@ -967,10 +845,7 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
         )
         .await
         .expect("query_with_format 必须成功");
-    assert!(
-        formatted.contains("\"name\":\"alpha\""),
-        "JSONEachRow 输出必须携带列名: {formatted}"
-    );
+    assert!(formatted.contains("\"name\":\"alpha\""), "JSONEachRow 输出必须携带列名: {formatted}");
 
     hit("fn", "ClickHousePool::query_with_format_and_params");
     let formatted_params = pool
@@ -1041,21 +916,14 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
     )
     .await
     .expect("for_each_page_with_params 必须成功");
-    assert_eq!(
-        filtered_total.load(std::sync::atomic::Ordering::SeqCst),
-        2,
-        "id >= 2 的行数为 2"
-    );
+    assert_eq!(filtered_total.load(std::sync::atomic::Ordering::SeqCst), 2, "id >= 2 的行数为 2");
 
     // 真实远端错误路径：走服务端返回的 Backend 类错误，且不可重试。
     let backend_error = pool
         .query("SELECT * FROM clickhousex_e2e_definitely_missing")
         .await
         .expect_err("查询不存在的表必须失败");
-    assert!(
-        !backend_error.is_retryable(),
-        "远端业务错误不得被判定为可重试：{backend_error:?}"
-    );
+    assert!(!backend_error.is_retryable(), "远端业务错误不得被判定为可重试：{backend_error:?}");
     assert!(
         !backend_error.to_string().contains("SELECT"),
         "错误消息不得回显 SQL 片段：{backend_error}"
@@ -1075,9 +943,7 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
 
     hit("fn", "ClickHouseClient::execute");
     client
-        .execute(&format!(
-            "CREATE TABLE IF NOT EXISTS {table}_c (id UInt64) ENGINE = Memory"
-        ))
+        .execute(&format!("CREATE TABLE IF NOT EXISTS {table}_c (id UInt64) ENGINE = Memory"))
         .await
         .expect("client execute 必须成功");
     hit("fn", "ClickHouseClient::execute_with_options");
@@ -1095,11 +961,7 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
         .expect("client insert_json_each_row 必须成功");
     hit("fn", "ClickHouseClient::insert_batch");
     client
-        .insert_batch(
-            &format!("{table}_c"),
-            &[json!({ "id": 10 })],
-            BatchInsertOptions::default(),
-        )
+        .insert_batch(&format!("{table}_c"), &[json!({ "id": 10 })], BatchInsertOptions::default())
         .await
         .expect("client insert_batch 必须成功");
     hit("fn", "ClickHouseClient::query");
@@ -1230,15 +1092,7 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
     // —— 统计快照：7 个字段逐条读出 ——
     hit("type", "ClickHousePoolStats");
     let stats = pool.stats();
-    let ClickHousePoolStats {
-        total,
-        open,
-        in_flight,
-        waiters,
-        ok,
-        error,
-        closed,
-    } = stats;
+    let ClickHousePoolStats { total, open, in_flight, waiters, ok, error, closed } = stats;
     hit("field", "ClickHousePoolStats::total");
     assert!(total >= 1);
     hit("field", "ClickHousePoolStats::open");
@@ -1262,9 +1116,7 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
     assert!(!client.is_closed());
 
     // —— 清理并断言清理生效 ——
-    pool.execute(&format!("DROP TABLE IF EXISTS {table}"))
-        .await
-        .expect("删表必须成功");
+    pool.execute(&format!("DROP TABLE IF EXISTS {table}")).await.expect("删表必须成功");
     client
         .execute(&format!("DROP TABLE IF EXISTS {table}_c"))
         .await
@@ -1275,20 +1127,13 @@ async fn phase_service_plane(env_config: &ClickHouseConfig) {
         ))
         .await
         .expect("清理确认查询必须成功");
-    assert_eq!(
-        remaining,
-        vec![vec!["0".to_owned()]],
-        "清理后不得残留 {table} / {table}_c"
-    );
+    assert_eq!(remaining, vec![vec!["0".to_owned()]], "清理后不得残留 {table} / {table}_c");
 
     // —— 关停：池 → 客户端，并断言关闭后拒绝新请求 ——
     hit("fn", "ClickHouseClient::close");
     client.close().await.expect("client close 必须成功");
     assert!(client.is_closed());
-    assert!(
-        client.ping().await.is_err(),
-        "close 后的客户端必须拒绝新请求"
-    );
+    assert!(client.ping().await.is_err(), "close 后的客户端必须拒绝新请求");
 
     hit("fn", "ClickHousePool::close");
     pool.close().await.expect("pool close 必须成功");

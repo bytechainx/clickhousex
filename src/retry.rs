@@ -197,11 +197,9 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 fn next_u64() -> u64 {
     let mut state = STATE.load(Ordering::Relaxed);
     if state == 0 {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(FALLBACK_SEED, |elapsed| {
-                u64::try_from(elapsed.as_nanos() & u128::from(u64::MAX)).unwrap_or(FALLBACK_SEED)
-            });
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(FALLBACK_SEED, |elapsed| {
+            u64::try_from(elapsed.as_nanos() & u128::from(u64::MAX)).unwrap_or(FALLBACK_SEED)
+        });
         state = nanos ^ COUNTER.fetch_add(GOLDEN_GAMMA, Ordering::Relaxed);
         if state == 0 {
             state = FALLBACK_SEED;
@@ -240,19 +238,14 @@ mod tests {
 
     #[test]
     fn default_config_is_valid() {
-        RetryConfig::default()
-            .validate()
-            .expect("默认配置必须通过校验");
+        RetryConfig::default().validate().expect("默认配置必须通过校验");
     }
 
     #[test]
     fn validate_rejects_excessive_max_retries() {
-        let err = RetryConfig {
-            max_retries: MAX_RETRIES + 1,
-            ..Default::default()
-        }
-        .validate()
-        .expect_err("超过硬上界必须拒绝");
+        let err = RetryConfig { max_retries: MAX_RETRIES + 1, ..Default::default() }
+            .validate()
+            .expect_err("超过硬上界必须拒绝");
         assert!(err.to_string().contains("硬上界"));
     }
 
@@ -270,20 +263,14 @@ mod tests {
 
     #[test]
     fn validate_rejects_zero_delays_when_enabled() {
-        let err = RetryConfig {
-            initial_delay: Duration::ZERO,
-            ..Default::default()
-        }
-        .validate()
-        .expect_err("零 initial_delay 必须拒绝");
+        let err = RetryConfig { initial_delay: Duration::ZERO, ..Default::default() }
+            .validate()
+            .expect_err("零 initial_delay 必须拒绝");
         assert!(err.to_string().contains("initial_delay"));
 
-        let err = RetryConfig {
-            max_delay: Duration::ZERO,
-            ..Default::default()
-        }
-        .validate()
-        .expect_err("零 max_delay 必须拒绝");
+        let err = RetryConfig { max_delay: Duration::ZERO, ..Default::default() }
+            .validate()
+            .expect_err("零 max_delay 必须拒绝");
         assert!(err.to_string().contains("max_delay"));
     }
 
@@ -423,11 +410,7 @@ mod tests {
         .await
         .expect_err("永久错误必须立即失败");
         assert!(matches!(error, ClickHouseError::Config(_)));
-        assert_eq!(
-            attempts.load(Ordering::SeqCst),
-            1,
-            "永久错误不得消耗重试预算"
-        );
+        assert_eq!(attempts.load(Ordering::SeqCst), 1, "永久错误不得消耗重试预算");
     }
 
     #[tokio::test]
@@ -479,10 +462,7 @@ mod tests {
 
     #[tokio::test]
     async fn invalid_config_returns_error_immediately() {
-        let config = RetryConfig {
-            max_retries: MAX_RETRIES + 1,
-            ..Default::default()
-        };
+        let config = RetryConfig { max_retries: MAX_RETRIES + 1, ..Default::default() };
         let error = execute_with_retry(&config, "bad", || async { Ok::<_, ClickHouseError>(()) })
             .await
             .expect_err("非法配置必须 fail-closed");

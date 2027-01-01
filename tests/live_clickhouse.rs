@@ -27,10 +27,8 @@ use serde_json::json;
 
 /// 唯一化表名：`<前缀>_<pid>_<纳秒时间戳>`，避免与并发运行或历史数据相互干扰。
 fn unique_table(prefix: &str) -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("系统时钟应晚于 UNIX_EPOCH")
-        .as_nanos();
+    let nanos =
+        SystemTime::now().duration_since(UNIX_EPOCH).expect("系统时钟应晚于 UNIX_EPOCH").as_nanos();
     format!("{prefix}_{}_{}", std::process::id(), nanos)
 }
 
@@ -44,11 +42,9 @@ async fn live_clickhouse_roundtrip() {
     let database = config.database.clone();
     let endpoint = config.base_url();
 
-    let pool = ClickHousePool::connect(config)
-        .await
-        .unwrap_or_else(|error| {
-            panic!("连接 {endpoint} 失败（检查服务可达性与 FOUNDATIONX_CLICKHOUSEX_*）: {error}")
-        });
+    let pool = ClickHousePool::connect(config).await.unwrap_or_else(|error| {
+        panic!("连接 {endpoint} 失败（检查服务可达性与 FOUNDATIONX_CLICKHOUSEX_*）: {error}")
+    });
 
     // 建连断言：connect 内部已完成 ping 冒烟。
     assert_eq!(pool.stats().ok, 1, "connect 必须先成功 ping 一次");
@@ -71,10 +67,7 @@ async fn live_clickhouse_roundtrip() {
     .await
     .expect("建表必须成功");
 
-    let rows = vec![
-        json!({ "id": 1, "name": "alpha" }),
-        json!({ "id": 2, "name": "beta" }),
-    ];
+    let rows = vec![json!({ "id": 1, "name": "alpha" }), json!({ "id": 2, "name": "beta" })];
     pool.insert_batch(&table, &rows, BatchInsertOptions::default())
         .await
         .expect("批量写入必须成功");
@@ -85,28 +78,19 @@ async fn live_clickhouse_roundtrip() {
         .expect("查询必须成功");
     assert_eq!(
         selected,
-        vec![
-            vec!["1".to_owned(), "alpha".to_owned()],
-            vec!["2".to_owned(), "beta".to_owned()],
-        ],
+        vec![vec!["1".to_owned(), "alpha".to_owned()], vec!["2".to_owned(), "beta".to_owned()],],
         "写回的 2 行必须原样可查"
     );
 
     // 清理并断言清理生效（只触碰本次唯一化生成的表）。
-    pool.execute(&format!("DROP TABLE IF EXISTS {table}"))
-        .await
-        .expect("删表必须成功");
+    pool.execute(&format!("DROP TABLE IF EXISTS {table}")).await.expect("删表必须成功");
     let remaining = pool
         .query(&format!(
             "SELECT count() FROM system.tables WHERE database = '{database}' AND name = '{table}'"
         ))
         .await
         .expect("清理确认查询必须成功");
-    assert_eq!(
-        remaining,
-        vec![vec!["0".to_owned()]],
-        "清理后不得残留 {table}"
-    );
+    assert_eq!(remaining, vec![vec!["0".to_owned()]], "清理后不得残留 {table}");
 
     // 收尾：关闭并断言状态翻转。
     pool.close().await.expect("close 必须成功");

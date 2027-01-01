@@ -31,9 +31,7 @@ impl Inner {
         let body = join_lines(&encode_rows(rows)?);
         let sql = format!("INSERT INTO {table} FORMAT JSONEachRow");
         let empty = BTreeMap::new();
-        let _ = self
-            .post_query(&sql, Some(body.as_str()), &[], &empty)
-            .await?;
+        let _ = self.post_query(&sql, Some(body.as_str()), &[], &empty).await?;
         Ok(())
     }
 
@@ -62,9 +60,8 @@ impl Inner {
                 split_by_bytes(&encoded, start, end, options.max_bytes_per_chunk)
             {
                 let body = join_lines(&encoded[chunk_start..chunk_end]);
-                let _ = self
-                    .post_query(&sql, Some(body.as_str()), &[], &options.http_settings)
-                    .await?;
+                let _ =
+                    self.post_query(&sql, Some(body.as_str()), &[], &options.http_settings).await?;
             }
         }
         Ok(())

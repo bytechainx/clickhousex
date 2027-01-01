@@ -38,32 +38,14 @@ fn batch_options_default_and_builders() {
     assert_eq!(tuned.max_rows_per_chunk, 2);
     assert_eq!(tuned.max_bytes_per_chunk, 64);
     assert_eq!(tuned.batch_size, 10);
-    assert_eq!(
-        tuned.http_settings.get("async_insert").map(String::as_str),
-        Some("1")
-    );
-    assert_eq!(
-        tuned
-            .http_settings
-            .get("wait_for_async_insert")
-            .map(String::as_str),
-        Some("1")
-    );
+    assert_eq!(tuned.http_settings.get("async_insert").map(String::as_str), Some("1"));
+    assert_eq!(tuned.http_settings.get("wait_for_async_insert").map(String::as_str), Some("1"));
 
     let query_opts = QueryOptions::default()
         .with_http_setting("readonly", "1")
         .with_http_setting("max_execution_time", "15");
-    assert_eq!(
-        query_opts.http_settings.get("readonly").map(String::as_str),
-        Some("1")
-    );
-    assert_eq!(
-        query_opts
-            .http_settings
-            .get("max_execution_time")
-            .map(String::as_str),
-        Some("15")
-    );
+    assert_eq!(query_opts.http_settings.get("readonly").map(String::as_str), Some("1"));
+    assert_eq!(query_opts.http_settings.get("max_execution_time").map(String::as_str), Some("15"));
 }
 
 #[test]
@@ -87,10 +69,7 @@ fn parse_tab_separated_rows_skips_blank_lines() {
         ]
     );
     assert_eq!(parse_tab_separated_rows(""), Vec::<Vec<String>>::new());
-    assert_eq!(
-        parse_tab_separated_rows("\n\n\n"),
-        Vec::<Vec<String>>::new()
-    );
+    assert_eq!(parse_tab_separated_rows("\n\n\n"), Vec::<Vec<String>>::new());
 }
 
 #[test]
@@ -146,19 +125,13 @@ fn ident_and_param_validation() {
 fn http_settings_allowlist_and_control_char_validation() {
     let config = local_config(4);
     let allowed = BTreeMap::from([
-        (
-            "max_partitions_per_insert_block".to_owned(),
-            "256".to_owned(),
-        ),
+        ("max_partitions_per_insert_block".to_owned(), "256".to_owned()),
         ("wait_end_of_query".to_owned(), "1".to_owned()),
         ("async_insert".to_owned(), "1".to_owned()),
         ("wait_for_async_insert".to_owned(), "1".to_owned()),
         ("max_execution_time".to_owned(), "30".to_owned()),
         ("readonly".to_owned(), "1".to_owned()),
-        (
-            "output_format_json_quote_decimals".to_owned(),
-            "1".to_owned(),
-        ),
+        ("output_format_json_quote_decimals".to_owned(), "1".to_owned()),
         ("decimal_check_overflow".to_owned(), "1".to_owned()),
     ]);
     let url = build_query_url_with_settings(&config, &[("id", "7")], &allowed)
@@ -174,23 +147,14 @@ fn http_settings_allowlist_and_control_char_validation() {
     assert!(url.contains("output_format_json_quote_decimals=1"));
     assert!(url.contains("decimal_check_overflow=1"));
 
-    for bad_key in [
-        "allow_experimental_analyzer",
-        "database",
-        "user",
-        "password",
-        "query",
-        "",
-        "readonly\n",
-    ] {
+    for bad_key in
+        ["allow_experimental_analyzer", "database", "user", "password", "query", "", "readonly\n"]
+    {
         let mut settings = BTreeMap::new();
         settings.insert(bad_key.to_owned(), "1".to_owned());
         let err = build_query_url_with_settings(&config, &[], &settings)
             .expect_err("非白名单设置键必须拒绝");
-        assert!(
-            matches!(err, ClickHouseError::Invalid(_)),
-            "key={bad_key:?}"
-        );
+        assert!(matches!(err, ClickHouseError::Invalid(_)), "key={bad_key:?}");
     }
 
     for bad_val in ["", "1\n", "1\r\n", "1\0", "1\t"] {
@@ -198,10 +162,7 @@ fn http_settings_allowlist_and_control_char_validation() {
         settings.insert("readonly".to_owned(), bad_val.to_owned());
         let err = build_query_url_with_settings(&config, &[], &settings)
             .expect_err("空值或含控制字符的设置值必须拒绝");
-        assert!(
-            matches!(err, ClickHouseError::Invalid(_)),
-            "val={bad_val:?}"
-        );
+        assert!(matches!(err, ClickHouseError::Invalid(_)), "val={bad_val:?}");
     }
 }
 
@@ -228,19 +189,15 @@ fn http_settings_enforces_decimal_overflow_and_quote_decimals_values() {
 
     // output_format_json_quote_decimals 仅允许 "1" 或 "0"
     for ok_val in ["1", "0"] {
-        let settings = BTreeMap::from([(
-            "output_format_json_quote_decimals".to_owned(),
-            ok_val.to_owned(),
-        )]);
+        let settings =
+            BTreeMap::from([("output_format_json_quote_decimals".to_owned(), ok_val.to_owned())]);
         let url = build_query_url_with_settings(&config, &[], &settings)
             .expect("合法 output_format_json_quote_decimals 必须通过");
         assert!(url.contains(&format!("output_format_json_quote_decimals={ok_val}")));
     }
     for bad_val in ["true", "false", "2", "yes", " 1"] {
-        let settings = BTreeMap::from([(
-            "output_format_json_quote_decimals".to_owned(),
-            bad_val.to_owned(),
-        )]);
+        let settings =
+            BTreeMap::from([("output_format_json_quote_decimals".to_owned(), bad_val.to_owned())]);
         let err = build_query_url_with_settings(&config, &[], &settings)
             .expect_err("非法 output_format_json_quote_decimals 必须拒绝");
         assert!(
@@ -274,10 +231,7 @@ fn http_error_mapping_hides_response_body() {
     let missing = map_http_error(StatusCode::BAD_REQUEST, body.as_bytes());
     assert!(matches!(missing, ClickHouseError::Backend(_)));
     assert!(missing.to_string().contains("server_code=60"));
-    assert!(
-        !missing.to_string().contains(secret),
-        "错误不得回显响应正文"
-    );
+    assert!(!missing.to_string().contains(secret), "错误不得回显响应正文");
     assert!(!missing.is_retryable());
 
     let conflict = map_http_error(StatusCode::BAD_REQUEST, b"Code: 57. DB::Exception: exists");
@@ -332,10 +286,7 @@ fn output_format_maps_to_clickhouse_names() {
     assert_eq!(OutputFormat::default(), OutputFormat::TabSeparated);
     assert_eq!(OutputFormat::TabSeparated.as_str(), "TabSeparated");
     assert_eq!(OutputFormat::JsonEachRow.as_str(), "JSONEachRow");
-    assert_eq!(
-        OutputFormat::JsonCompactEachRowWithNames.as_str(),
-        "JSONCompactEachRowWithNames"
-    );
+    assert_eq!(OutputFormat::JsonCompactEachRowWithNames.as_str(), "JSONCompactEachRowWithNames");
     assert_eq!(OutputFormat::Csv.as_str(), "CSV");
     assert_eq!(OutputFormat::CsvWithNames.as_str(), "CSVWithNames");
 }
@@ -375,10 +326,7 @@ fn parse_json_each_row_skips_blank_and_rejects_bad_line() {
     let error = parse_json_each_row("{\"a\":1}\nnot-json\n").expect_err("坏行必须失败");
     assert!(matches!(error, ClickHouseError::Serialization(_)));
     assert!(!error.to_string().contains("not-json"));
-    assert_eq!(
-        parse_json_each_row("").expect("空文本"),
-        Vec::<Value>::new()
-    );
+    assert_eq!(parse_json_each_row("").expect("空文本"), Vec::<Value>::new());
 }
 
 #[test]
@@ -438,10 +386,7 @@ async fn closed_client_rejects_requests_and_stats_flip() {
     assert!(client.stats().closed);
     assert_eq!(client.stats().open, 0);
 
-    let error = client
-        .execute("SELECT 1")
-        .await
-        .expect_err("关闭后必须拒绝");
+    let error = client.execute("SELECT 1").await.expect_err("关闭后必须拒绝");
     assert!(matches!(error, ClickHouseError::Closed(_)));
     assert!(!error.is_retryable());
 }
@@ -451,22 +396,14 @@ async fn insert_batch_validates_ident_and_size_before_network() {
     let client = ClickHouseClient::new(local_config(1)).expect("构造");
 
     let error = client
-        .insert_batch(
-            "1bad",
-            &[serde_json::json!({ "a": 1 })],
-            BatchInsertOptions::default(),
-        )
+        .insert_batch("1bad", &[serde_json::json!({ "a": 1 })], BatchInsertOptions::default())
         .await
         .expect_err("非法表名必须拒绝");
     assert!(matches!(error, ClickHouseError::Invalid(_)));
 
     let rows = vec![serde_json::json!({ "a": 1 }); 3];
     let error = client
-        .insert_batch(
-            "valid_table",
-            &rows,
-            BatchInsertOptions::default().batch_size(2),
-        )
+        .insert_batch("valid_table", &rows, BatchInsertOptions::default().batch_size(2))
         .await
         .expect_err("超过 batch_size 必须拒绝");
     assert!(matches!(error, ClickHouseError::Invalid(_)));
@@ -522,10 +459,7 @@ async fn insert_batch_validates_ident_and_size_before_network() {
         .insert_batch("valid_table", &[], BatchInsertOptions::default())
         .await
         .expect("空 rows 必须成功");
-    client
-        .insert_json_each_row("valid_table", &[])
-        .await
-        .expect("空 rows 必须成功");
+    client.insert_json_each_row("valid_table", &[]).await.expect("空 rows 必须成功");
 }
 
 #[tokio::test]
@@ -533,10 +467,7 @@ async fn unreachable_endpoint_maps_to_retryable_error() {
     let client = ClickHouseClient::new(local_config(1)).expect("构造");
     let error = client.ping().await.expect_err("127.0.0.1:1 必须失败");
     assert!(
-        matches!(
-            error,
-            ClickHouseError::Connection(_) | ClickHouseError::Timeout(_)
-        ),
+        matches!(error, ClickHouseError::Connection(_) | ClickHouseError::Timeout(_)),
         "error={error:?}"
     );
     assert!(error.is_retryable());

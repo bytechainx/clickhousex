@@ -22,10 +22,7 @@ fn unreachable_config() -> ClickHouseConfig {
         .timeout(Duration::from_millis(300))
         .acquire_timeout(Duration::from_millis(300))
         .max_in_flight(2)
-        .retry(RetryConfig {
-            enabled: false,
-            ..Default::default()
-        })
+        .retry(RetryConfig { enabled: false, ..Default::default() })
         .build()
         .expect("测试配置必须有效")
 }
@@ -36,10 +33,7 @@ async fn ping_on_unreachable_endpoint_returns_err() {
 
     let error = client.ping().await.expect_err("127.0.0.1:1 必须 ping 失败");
     assert!(
-        matches!(
-            error,
-            ClickHouseError::Connection(_) | ClickHouseError::Timeout(_)
-        ),
+        matches!(error, ClickHouseError::Connection(_) | ClickHouseError::Timeout(_)),
         "error={error:?}"
     );
     assert!(error.is_retryable(), "连接类错误应可重试");
@@ -57,10 +51,7 @@ async fn pool_connect_propagates_ping_failure() {
         .await
         .expect_err("connect 内部 ping 失败必须向上传播");
     assert!(
-        matches!(
-            error,
-            ClickHouseError::Connection(_) | ClickHouseError::Timeout(_)
-        ),
+        matches!(error, ClickHouseError::Connection(_) | ClickHouseError::Timeout(_)),
         "error={error:?}"
     );
 }
@@ -74,10 +65,7 @@ async fn health_check_reports_unhealthy_instead_of_failing() {
     assert!(health.version.is_none());
 
     // 失败请求计入 error 计数，且不破坏后续请求（背压额度已归还）。
-    let error = client
-        .query("SELECT 1")
-        .await
-        .expect_err("不可达地址必须失败");
+    let error = client.query("SELECT 1").await.expect_err("不可达地址必须失败");
     assert!(error.is_retryable());
     assert_eq!(client.stats().error, 2);
 }
@@ -87,10 +75,7 @@ async fn closed_client_short_circuits_before_network() {
     let client = ClickHouseClient::new(unreachable_config()).expect("同步构造必须成功");
     client.close().await.expect("关闭");
 
-    let error = client
-        .execute("SELECT 1")
-        .await
-        .expect_err("关闭后必须拒绝");
+    let error = client.execute("SELECT 1").await.expect_err("关闭后必须拒绝");
     assert!(matches!(error, ClickHouseError::Closed(_)));
     assert!(!error.is_retryable());
     assert_eq!(client.stats().error, 0, "未执行的请求不计入 error 计数");

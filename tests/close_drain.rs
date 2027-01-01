@@ -20,9 +20,7 @@ use tokio::net::TcpListener;
 
 /// 慢响应桩：读到请求后置位 `arrived`，再延迟 `delay` 才应答。
 async fn spawn_slow_mock(delay: Duration) -> (u16, Arc<AtomicBool>) {
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .expect("绑定临时端口");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("绑定临时端口");
     let port = listener.local_addr().expect("读取临时端口").port();
     let arrived = Arc::new(AtomicBool::new(false));
     let signal = Arc::clone(&arrived);
@@ -75,25 +73,16 @@ async fn close_waits_for_in_flight_requests() {
     client.close().await.expect("close 必须成功");
     let waited = started.elapsed();
 
-    assert!(
-        waited >= Duration::from_millis(200),
-        "close 必须等待在途操作，实际仅等待 {waited:?}"
-    );
+    assert!(waited >= Duration::from_millis(200), "close 必须等待在途操作，实际仅等待 {waited:?}");
     assert_eq!(client.stats().in_flight, 0, "close 返回时在途数必须为 0");
     assert!(client.is_closed());
     assert_eq!(client.stats().open, 0, "关闭后不得再提供额度");
 
     // 在途请求不被 close 打断，正常拿到响应。
-    worker
-        .await
-        .expect("工作线程不应 panic")
-        .expect("在途请求必须成功完成");
+    worker.await.expect("工作线程不应 panic").expect("在途请求必须成功完成");
 
     // 关闭后拒绝新请求。
-    let error = client
-        .execute("SELECT 2")
-        .await
-        .expect_err("close 后必须拒绝新请求");
+    let error = client.execute("SELECT 2").await.expect_err("close 后必须拒绝新请求");
     assert!(matches!(error, ClickHouseError::Closed(_)), "{error:?}");
     assert!(!error.is_retryable());
 }
@@ -113,9 +102,6 @@ async fn close_is_idempotent_and_immediate_when_idle() {
     let started = Instant::now();
     client.close().await.expect("首次 close");
     client.close().await.expect("重复 close 必须成功");
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "空池关闭应立即返回"
-    );
+    assert!(started.elapsed() < Duration::from_secs(1), "空池关闭应立即返回");
     assert!(client.is_closed());
 }

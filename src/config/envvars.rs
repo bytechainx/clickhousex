@@ -89,10 +89,7 @@ fn env_non_empty(name: &str) -> Option<String> {
 
 /// 读取 trim 后非空的环境变量。
 fn env_trimmed(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
+    std::env::var(name).ok().map(|value| value.trim().to_owned()).filter(|value| !value.is_empty())
 }
 
 /// 读取并解析环境变量；解析失败只报告变量名，不回显取值。
@@ -129,9 +126,9 @@ pub(super) fn resolve_http_port(
     default: u16,
 ) -> ClickHouseResult<u16> {
     match (http_port, port_alias) {
-        (Some(primary), Some(alias)) if primary != alias => Err(ClickHouseError::Config(format!(
-            "{ENV_HTTP_PORT} 与 {ENV_PORT} 取值冲突"
-        ))),
+        (Some(primary), Some(alias)) if primary != alias => {
+            Err(ClickHouseError::Config(format!("{ENV_HTTP_PORT} 与 {ENV_PORT} 取值冲突")))
+        }
         (Some(primary), _) => Ok(primary),
         (None, Some(alias)) => Ok(alias),
         (None, None) => Ok(default),

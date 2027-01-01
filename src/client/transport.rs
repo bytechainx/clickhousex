@@ -99,18 +99,12 @@ pub(super) fn validate_ident(name: &str) -> ClickHouseResult<()> {
         return Err(ClickHouseError::Invalid("标识符长度非法".to_owned()));
     }
     let mut chars = name.chars();
-    let first = chars
-        .next()
-        .ok_or_else(|| ClickHouseError::Invalid("标识符为空".to_owned()))?;
+    let first = chars.next().ok_or_else(|| ClickHouseError::Invalid("标识符为空".to_owned()))?;
     if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err(ClickHouseError::Invalid(format!(
-            "标识符须以字母或下划线开头: {name}"
-        )));
+        return Err(ClickHouseError::Invalid(format!("标识符须以字母或下划线开头: {name}")));
     }
     if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return Err(ClickHouseError::Invalid(format!(
-            "标识符含非法字符: {name}"
-        )));
+        return Err(ClickHouseError::Invalid(format!("标识符含非法字符: {name}")));
     }
     Ok(())
 }
@@ -141,11 +135,7 @@ pub(super) fn normalize_sql(sql: &str) -> ClickHouseResult<String> {
 
 /// 在规范化 SQL 末尾追加 `FORMAT <format>` 子句。
 pub(super) fn sql_with_format(sql: &str, format: OutputFormat) -> ClickHouseResult<String> {
-    Ok(format!(
-        "{} FORMAT {}",
-        normalize_sql(sql)?,
-        format.as_str()
-    ))
+    Ok(format!("{} FORMAT {}", normalize_sql(sql)?, format.as_str()))
 }
 
 /// 分页读的 SQL 规范化：同 [`normalize_sql`]，另拒绝自带 `LIMIT` / `OFFSET` /
@@ -169,9 +159,7 @@ pub(super) fn encode_rows(rows: &[Value]) -> ClickHouseResult<Vec<String>> {
     let mut encoded = Vec::with_capacity(rows.len());
     for row in rows {
         if !row.is_object() {
-            return Err(ClickHouseError::Serialization(
-                "insert 行必须为 JSON object".to_owned(),
-            ));
+            return Err(ClickHouseError::Serialization("insert 行必须为 JSON object".to_owned()));
         }
         encoded.push(row.to_string());
     }
@@ -335,10 +323,7 @@ pub(super) async fn read_error_prefix(
 pub(super) fn clickhouse_server_code(body: &[u8]) -> Option<u32> {
     let body = std::str::from_utf8(body).ok()?.trim_start();
     let rest = body.strip_prefix("Code:")?.trim_start();
-    let digits = rest
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect::<String>();
+    let digits = rest.chars().take_while(char::is_ascii_digit).collect::<String>();
     if digits.is_empty() {
         None
     } else {

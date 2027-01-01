@@ -23,21 +23,14 @@ impl ClickHouseConfig {
                 "timeout 与 acquire_timeout 必须大于零".to_owned(),
             ));
         }
-        if self
-            .connect_timeout
-            .is_some_and(|timeout| timeout.is_zero())
-        {
-            return Err(ClickHouseError::Config(
-                "connect_timeout 必须大于零".to_owned(),
-            ));
+        if self.connect_timeout.is_some_and(|timeout| timeout.is_zero()) {
+            return Err(ClickHouseError::Config("connect_timeout 必须大于零".to_owned()));
         }
         if self.host.trim().is_empty() || self.http_port == 0 {
             return Err(ClickHouseError::Config("host/port 非法".to_owned()));
         }
         if self.tls_ca_file.is_some() && !self.tls {
-            return Err(ClickHouseError::Config(
-                "配置 tls_ca_file 时必须启用 tls".to_owned(),
-            ));
+            return Err(ClickHouseError::Config("配置 tls_ca_file 时必须启用 tls".to_owned()));
         }
         match (&self.tls_client_cert_file, &self.tls_client_key_file) {
             (Some(_), None) | (None, Some(_)) => {
@@ -60,14 +53,9 @@ impl ClickHouseConfig {
 
 /// 判断主机名是否为 loopback（`localhost` 或环回 IP）。
 fn host_is_loopback(host: &str) -> bool {
-    let host = host
-        .strip_prefix('[')
-        .and_then(|value| value.strip_suffix(']'))
-        .unwrap_or(host);
+    let host = host.strip_prefix('[').and_then(|value| value.strip_suffix(']')).unwrap_or(host);
     host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// 非 loopback 明文 HTTP 的显式放行名单。
@@ -77,10 +65,7 @@ fn host_allows_plain_http(host: &str) -> bool {
 
 /// [`host_allows_plain_http`] 的纯函数形式，供单元测试直接驱动。
 pub(super) fn host_allows_plain_http_with_list(host: &str, list: Option<&str>) -> bool {
-    let host = host
-        .strip_prefix('[')
-        .and_then(|value| value.strip_suffix(']'))
-        .unwrap_or(host);
+    let host = host.strip_prefix('[').and_then(|value| value.strip_suffix(']')).unwrap_or(host);
     list.is_some_and(|entries| {
         entries
             .split(',')
